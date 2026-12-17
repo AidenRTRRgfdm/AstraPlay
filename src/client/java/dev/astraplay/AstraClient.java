@@ -75,7 +75,7 @@ public final class AstraClient implements ClientModInitializer {
         private java.util.List<AstraPlay.Group> games=java.util.List.of();
         private int hunters=2;
         private boolean links,skins;
-        private int firstSkin,awaitFirst,awaitCount;
+        private int firstSkin,skinPage,awaitFirst,awaitCount;
         private String awaiting;
         private long deadline;
         private java.util.UUID leaderBeforeLoad;
@@ -234,7 +234,7 @@ public final class AstraClient implements ClientModInitializer {
                 else if(hosted)add(12,197,97,21,"Disable sharing","",null,CORAL,()->send("share off"));
                 else add(12,197,97,21,"Activity","",null,LILAC,this::activity);
                 add(115,197,79,21,"Skins","",null,CYAN,()->{
-                    firstSkin=CreatorSkins.selected;skins=true;rebuildWidgets();
+                    firstSkin=CreatorSkins.selected;skinPage=Math.max(0,firstSkin)/PER_PAGE;wheel=0;skins=true;rebuildWidgets();
                 }).chosen=CreatorSkins.selected>=0;
                 add(200,197,88,21,adding?"Cancel":"Back to game","",null,WHITE,this::onClose);
             } else if (view.active()) {
@@ -246,19 +246,24 @@ public final class AstraClient implements ClientModInitializer {
                 add(153,197,135,21,"Back to game","",null,WHITE,this::onClose);
             }
         }
+        private int skinPages(){return (CreatorSkins.NAMES.size()+PER_PAGE-1)/PER_PAGE;}
         private void skinPanel(){
             add(12,33,135,20,"Astra names","",null,CYAN,()->{
-                firstSkin=CreatorSkins.OFF;rebuildWidgets();
+                firstSkin=CreatorSkins.OFF;skinPage=0;rebuildWidgets();
             }).chosen=firstSkin<0;
             add(153,33,135,20,"Creator skins","",null,CYAN,()->{
-                firstSkin=Math.max(0,firstSkin);rebuildWidgets();
+                if(firstSkin<0)firstSkin=skinPage*PER_PAGE;rebuildWidgets();
             }).chosen=firstSkin>=0;
-            for(int i=0;i<CreatorSkins.NAMES.size();i++){
-                int index=i;
-                add(12+(i%3)*94,72+(i/3)*20,88,18,CreatorSkins.NAMES.get(i),"",null,
+            int start=skinPage*PER_PAGE;
+            for(int i=0;i<PER_PAGE && start+i<CreatorSkins.NAMES.size();i++){
+                int index=start+i;
+                add(12+(i%3)*94,72+(i/3)*20,88,18,CreatorSkins.NAMES.get(index),"",null,
                     firstSkin==index?CYAN:WHITE,()->{firstSkin=index;rebuildWidgets();}).chosen=firstSkin==index;
             }
-            add(12,195,135,23,"Done","",null,CYAN,()->{
+            boolean prev=skinPage>0,next=skinPage+1<skinPages();
+            add(12,195,64,23,"Prev","",null,prev?CYAN:MUTED,()->{skinPage--;rebuildWidgets();}).active=prev;
+            add(82,195,64,23,"Next","",null,next?CYAN:MUTED,()->{skinPage++;rebuildWidgets();}).active=next;
+            add(153,195,64,23,"Done","",null,CYAN,()->{
                 CreatorSkins.selected=firstSkin;
                 if(firstSkin>=0){
                     CreatorSkins.retryUnavailable();
@@ -266,7 +271,7 @@ public final class AstraClient implements ClientModInitializer {
                 }
                 skins=false;rebuildWidgets();
             });
-            add(153,195,135,23,"Back","",null,WHITE,()->{skins=false;rebuildWidgets();});
+            add(223,195,65,23,"Back","",null,WHITE,()->{skins=false;rebuildWidgets();});
         }
         private boolean linked(){return view.sharingMode().equals("bots") || view.sharingMode().equals("all");}
         private String suffix(){return pendingLink==SupplyLink.Mode.OFF?"":" "+pendingLink.verb;}
@@ -458,14 +463,15 @@ public final class AstraClient implements ClientModInitializer {
         private void activity(){showLog(false,false);}
         private double wheel;
         @Override public boolean mouseScrolled(double mx,double my,double dx,double dy){
-            if(links || !packs && !log || dy==0)return super.mouseScrolled(mx,my,dx,dy);
+            if(links || !packs && !log && !skins || dy==0)return super.mouseScrolled(mx,my,dx,dy);
             // Accumulate small trackpad deltas to avoid skipping several pages.
             if(dy*wheel<0)wheel=0;
             wheel+=dy;
             if(Math.abs(wheel)<1)return true;
             int step=wheel>0?-1:1;
             wheel=0;
-            if(packs)botPage=Math.clamp(botPage+step,0,Math.max(0,(view.bots().size()-1)/PER_PAGE));
+            if(skins)skinPage=Math.clamp(skinPage+step,0,skinPages()-1);
+            else if(packs)botPage=Math.clamp(botPage+step,0,Math.max(0,(view.bots().size()-1)/PER_PAGE));
             else scroll=Math.clamp(scroll+step*pageSize(),0,lastPage());
             rebuildWidgets();return true;
         }
@@ -591,8 +597,11 @@ public final class AstraClient implements ClientModInitializer {
                 line(g,"Missing skins use the default Minecraft look.",13,113,MUTED,274);
                 line(g,"Start now to skip the wait.",13,130,MUTED,274);
             } else if(skins){
-                line(g,firstSkin<0?"Choose a first bot • Minecraft skins load online":
-                        "First bot • "+CreatorSkins.name(firstSkin,0)+"_Bot   /   Online skins",13,59,firstSkin<0?MUTED:CYAN,274);
+                String batch=(skinPage==0?"Creators":"DonutSMP media")+"  "+(skinPage+1)+" / "+skinPages();
+                int right=287-font.width(batch);
+                line(g,firstSkin<0?"Choose first • Skin downloads":"First • "+CreatorSkins.name(firstSkin,0)+"_Bot",
+                        13,59,firstSkin<0?MUTED:CYAN,right-18);
+                line(g,batch,right,59,LILAC,138);
             } else if(links){
                 line(g,"Who shares supplies?",13,38,CYAN,274);
                 if(selected==SupplyLink.Mode.OFF){
@@ -639,10 +648,11 @@ public final class AstraClient implements ClientModInitializer {
                 String total=count+" / "+MAX;
                 line(g,total,150-font.width(total)/2,84,WHITE,68);
                 if(!view.active())line(g,pendingLink.label,157,135,CYAN,130);
-                else line(g,crewChanged?(runAll?"Each runner gathers gear and races to the End.":"Auto splits gathering, defense and running."):"Existing roles stay unless you choose a preset.",13,136,WHITE,274);
+                else line(g,crewChanged?(runAll?"Runners share benches and spare supplies.":"One run. Helpers gather, deliver and defend."):"Existing roles stay unless you choose a preset.",13,136,WHITE,274);
                 boolean driving=view.active()?view.self():self;
                 String sizeLabel=driving?count+(count==1?" helper":" helpers")+" • You lead":
                     count==0?"1 bot • Leader only":(count+1)+" bots including the leader";
+                if(!view.active() && count>0)sizeLabel=(runAll?"Shared benches":"One team run")+" • "+sizeLabel;
                 line(g,sizeLabel,13,154,MUTED,274);
                 line(g,count>10?"Spawns in batches. Large teams can cause lag.":"Runs use real items and change your world.",13,171,0xffffcc8c,275);
             } else if(log) {

@@ -1,5 +1,17 @@
 # AstraPlay releases
 
+## 1.4.4 · Minecraft Java 1.21.11
+
+- Corrected the third creator to **0823k** and updated the signed skin link for large teams.
+
+## 1.4.3 · Minecraft Java 1.21.11
+
+- Corrected **DrDonutt** and added 90 profiles from the [DonutSMP Media Players directory](https://donutsmpstats.net/players). Choose among 108 names over six pages.
+- Large groups use signed public skin links so they can start without a profile lookup for every bot. Small groups check for current skins first.
+- **All Auto** supports one expedition at every team size. Helpers check the leader's supplies and divide mining, food, wood, delivery, escort and guard work.
+- Nearby teammates reuse crafting tables and reserve a single builder. Helpers avoid competing for the same trees, dropped supplies and food animals.
+- **All speedrunners** remains available. Nearby runners can pass spare materials and use the leader's portal.
+
 ## 1.4.2 · Minecraft Java 1.21.11
 
 - Added **J → Skins** with Astra names and an optional roster of 18 public Minecraft profiles. Pick the first bot and let the rest cycle through the roster.

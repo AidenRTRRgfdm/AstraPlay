@@ -25,6 +25,10 @@ final class Crew implements AutoCloseable {
         String title(){String n=name();return n.charAt(0)+n.substring(1).toLowerCase(Locale.ROOT);}
     }
     private final Session session;
+    final TeamBenches benches=new TeamBenches();
+    private int planAt;
+    private boolean needStone,needCoal,needWood;
+    private final java.util.Map<Integer,Member> hunts=new java.util.HashMap<>();
     private Worker lead;
     private ServerPlayer player;
     private final List<Member> members=new ArrayList<>();
@@ -108,7 +112,7 @@ final class Crew implements AutoCloseable {
         }
         if(next==null)return false;
         boolean watching=session.owner.getCamera()==old;
-        members.remove(next);
+        members.remove(next);planAt=0;hunts.clear();
         lead.hands.stop();lead.join(null);
         boolean independent=next.job()==Job.SPEEDRUNNER;
         next.clearPost();
@@ -171,7 +175,7 @@ final class Crew implements AutoCloseable {
     Gear gear(ServerPlayer target){for(var m:members)if(m.bot==target)return m.w.gear;return null;}
     int delivered(){return total;}
     List<String> lines() {
-        return members.stream().map(m->"#"+m.slot+" "+m.job().title()+" • "+(int)Math.ceil(m.bot.getHealth())+" HP • "+m.w.action).toList();
+        return members.stream().map(m->"#"+m.slot+" "+m.assignment()+" • "+(int)Math.ceil(m.bot.getHealth())+" HP • "+m.w.action).toList();
     }
     private Member member(int id) {
         for(var m:members)if(m.slot==id)return m;
@@ -198,7 +202,7 @@ final class Crew implements AutoCloseable {
         }
         if(point==null) {session.message("No safe space beside the leader for another helper.");return false;}
         var m=admit(slot,job,point);
-        if(!grouping)session.message(m.bot.getPlainTextName()+" joined • "+m.job().title());
+        if(!grouping)session.message(m.bot.getPlainTextName()+" joined • "+m.role.title());
         return true;
     }
     private Member admit(int slot,Job job,Vec3 point){
@@ -217,7 +221,7 @@ final class Crew implements AutoCloseable {
         Member m=new Member(slot,bot,job);
         try {
             bot.join();bot.look(player.getEyePosition());
-            members.add(m);
+            members.add(m);planAt=0;
         } catch(RuntimeException error) {bot.retire();throw error;}
         return m;
     }
@@ -226,7 +230,7 @@ final class Crew implements AutoCloseable {
         Member member=member(id);
         if(member==null){session.message("Use /astra team to see active helper numbers.");return;}
         member.setJob(job);
-        session.message(member.bot.getPlainTextName()+" • "+member.job().title());
+        session.message(member.bot.getPlainTextName()+" • "+member.role.title());
     }
     void all(Job job) {
         initial=job;
@@ -260,13 +264,14 @@ final class Crew implements AutoCloseable {
         if(id==0 && !members.isEmpty())id=members.getLast().slot;
         Member m=member(id);
         if(m==null){session.message("No such helper.");return;}
-        members.remove(m);
+        members.remove(m);planAt=0;
         if(m.bot.level()==player.level() && m.bot.distanceToSqr(player)<12 && m.bot.hasLineOfSight(player))
             m.pass(stack->true);
         m.end();
         if(!grouping)session.message(m.bot.getPlainTextName()+" left • "+m.bot.blockPosition().toShortString());
     }
     void afterPack() {
+        planAt=0;
         for(var m:members){m.w.reset();m.delivering=false;}
     }
     void idle() {
@@ -278,22 +283,24 @@ final class Crew implements AutoCloseable {
         if(members.isEmpty()){lastPoint=player.blockPosition();lastWorld=player.level();return;}
         if(lastWorld!=player.level()) {
             int order=0;
-            for(var m:members) if(m.bot.level()==lastWorld && (m.job()!=Job.SPEEDRUNNER || m.post!=null)) {
+            for(var m:members) if(m.bot.level()==lastWorld && (m.job()!=Job.SPEEDRUNNER || m.post!=null ||
+                    m.bot.blockPosition().distSqr(lastPoint)<24*24 && !m.r.fire.busy() && !m.r.trip.casting())) {
                 m.portal=lastPoint;
                 m.depart=m.bot.tickCount+order++*12;
                 m.w.reset();
                 m.clearPost();
             }
-            lastWorld=player.level();
+            lastWorld=player.level();planAt=0;
         }
         lastPoint=player.blockPosition();
         for(int i=members.size()-1;i>=0;i--) {
             var m=members.get(i);
             if(!m.bot.isAlive() || m.bot.isRemoved() || m.failed) {
-                members.remove(i);m.end();
+                members.remove(i);m.end();planAt=0;
                 session.message(m.bot.getPlainTextName()+(m.bot.getHealth()<=0?" fell":" left the team")+" • "+m.bot.blockPosition().toShortString());
             }
         }
+        if(player.tickCount>=planAt)assignWork();
         sites.clear();
         var next=session.runner==null?null:session.runner.trip.site();
         if(next!=null) {
@@ -326,7 +333,7 @@ final class Crew implements AutoCloseable {
 
     @Override public void close() {
         for(Member m:members)try {m.end();}catch(RuntimeException ex){AstraPlay.LOG.warn("Helper cleanup",ex);}
-        members.clear();pickups.clear();pending=0;arrivals=null;
+        members.clear();pickups.clear();hunts.clear();pending=0;arrivals=null;
         lead.join(null);
     }
     private boolean ally(net.minecraft.world.entity.Entity e) {
@@ -335,6 +342,90 @@ final class Crew implements AutoCloseable {
         return false;
     }
 
+    // Check team supplies once a second and when the roster changes. Keep each worker on an unfinished
+    // assignment across refreshes, even when other helpers join or die.
+    private enum Task {
+        TIMBER(Job.WOOD,null), IRON(Job.MINER,Survey.Find.IRON), STONE(Job.MINER,Survey.Find.STONE),
+        FUEL(Job.MINER,Survey.Find.COAL), FLINT(Job.MINER,Survey.Find.GRAVEL), FOOD(Job.FOOD,null);
+        final Job job;
+        final Survey.Find find;
+        Task(Job job,Survey.Find find){this.job=job;this.find=find;}
+    }
+    private void assignWork(){
+        planAt=player.tickCount+20;
+        hunts.entrySet().removeIf(e->e.getValue().bot.tickCount>=e.getValue().huntUntil);
+        var tasks=new ArrayList<Task>();
+        var helpers=new ArrayList<Member>();
+        var workers=new ArrayList<Avatar>();
+        int stage=session.runner==null?0:session.runner.best;
+        boolean survival=session.runner!=null && player.level().dimension()==Level.OVERWORLD && stage<10;
+        needWood=needStone=needCoal=false;
+        if(survival){
+            Bag pack=lead.bag;
+            int logs=pack.count(ItemTags.LOGS_THAT_BURN);
+            int rocks=pack.count(ItemTags.STONE_TOOL_MATERIALS);
+            int iron=pack.count(Items.RAW_IRON)+pack.count(Items.IRON_INGOT);
+            int scale=Math.min(6,1+size()/12);
+            needWood=(stage<3 || player.getY()>32) && logs<(stage<5?10:4);
+            needStone=rocks<(stage<7?20:28);
+            needCoal=pack.count(ItemTags.COALS)<2 && stage<8;
+            boolean needIron=stage<5 && iron<7 || stage>=5 && stage<=7 && iron<session.runner.ironForArmor();
+            boolean food=player.getY()>32 && pack.count(Bag::edible)<8;
+            boolean flint=stage<7 && !pack.has(Items.FLINT) && !pack.has(Items.FLINT_AND_STEEL);
+            // Prioritize the first tools and furnace fuel. Limit excavations
+            // by demand instead of starting another mine for every helper.
+            if(needWood)tasks.add(Task.TIMBER);
+            if(needIron)tasks.add(Task.IRON);
+            if(needStone)tasks.add(Task.STONE);
+            if(food)tasks.add(Task.FOOD);
+            if(needCoal)tasks.add(Task.FUEL);
+            if(flint)tasks.add(Task.FLINT);
+            for(int i=1;i<scale;i++){
+                if(needWood && logs+i<10)tasks.add(Task.TIMBER);
+                if(needIron && iron+i<7)tasks.add(Task.IRON);
+                if(needStone && i<3)tasks.add(Task.STONE);
+                if(food && i<4)tasks.add(Task.FOOD);
+                if(needCoal && i==1)tasks.add(Task.FUEL);
+            }
+        }
+        for(var m:members){
+            m.escort=null;
+            if(m.role==Job.AUTO){
+                if(m.bot.level()==player.level())helpers.add(m);
+                else m.task=null;
+            } else if(m.bot.level()==player.level() && m.role!=Job.SPEEDRUNNER && m.role!=Job.GUARD){
+                // A manually assigned worker already covers one request.
+                for(int i=0;i<tasks.size();i++)if(tasks.get(i).job==m.role){tasks.remove(i);break;}
+                workers.add(m.bot);
+            }
+        }
+        if(tasks.size()>helpers.size())tasks.subList(helpers.size(),tasks.size()).clear();
+        for(var m:helpers)if(m.task!=null && !tasks.remove(m.task))m.task=null;
+        for(var m:helpers) {
+            if(m.task==null && !tasks.isEmpty())m.task=tasks.removeFirst();
+            if(m.task!=null)workers.add(m.bot);
+        }
+        // Cover the actual gathering parties. Spare guards spread around the
+        // leader rather than walking down the same shaft or crowding the table.
+        int i=0;
+        if(!workers.isEmpty())for(var m:helpers)if(m.task==null && i<workers.size()*2)
+            m.escort=workers.get(i++%workers.size());
+    }
+
+    boolean canHunt(ServerPlayer hunter,Mob animal){
+        var other=hunts.get(animal.getId());
+        return other==null || other.bot==hunter || !other.bot.isAlive() || other.bot.tickCount>=other.huntUntil;
+    }
+    void hunting(ServerPlayer hunter,Mob animal){
+        for(var m:members)if(m.bot==hunter){
+            m.huntUntil=hunter.tickCount+16;hunts.put(animal.getId(),m);break;
+        }
+    }
+
+    private static boolean routeItem(ItemStack stack){
+        return stack.is(Items.BLAZE_ROD) || stack.is(Items.BLAZE_POWDER) || stack.is(Items.ENDER_PEARL) ||
+                stack.is(Items.ENDER_EYE) || stack.is(Items.OBSIDIAN) || stack.is(Items.DIAMOND);
+    }
     private final class Member {
         final int slot;
         final Avatar bot;
@@ -360,42 +451,28 @@ final class Crew implements AutoCloseable {
             };
         }
         void setJob(Job next) {
-            clearPost();role=next;w.reset();last=null;delivering=fighting=false;
+            planAt=0;benches.release(bot);clearPost();role=next;task=null;escort=null;w.reset();last=null;delivering=fighting=false;
             portal=null;guardScan=0;threat=null;bot.stopUsingItem();bot.idle();
         }
+        Task task;
+        Avatar escort;
+        int huntUntil,aidAt;
         Job job() {
-            if(role!=Job.AUTO)return role;
-            if(session.runner==null)return Job.GUARD;
-            if(slot>10) {
-                // Repeat a mix of gathering and independent running jobs, rather
-                // than sending every extra helper to stand beside the leader.
-                if(last==Job.SPEEDRUNNER || slot%10>=5)return Job.SPEEDRUNNER;
-                if(player.level().dimension()!=Level.OVERWORLD)return Job.GUARD;
-                return switch(slot%10) {
-                    case 1 -> session.runner.best<5?Job.WOOD:Job.SPEEDRUNNER;
-                    case 2 -> session.runner.best<7?Job.MINER:Job.SPEEDRUNNER;
-                    case 3 -> session.runner.best<6?Job.FOOD:Job.SPEEDRUNNER;
-                    default -> Job.GUARD;
-                };
-            }
-            if(slot==5 || slot==6 || slot==10 || slot>=4 && last==Job.SPEEDRUNNER)return Job.SPEEDRUNNER;
-            if(player.level().dimension()!=Level.OVERWORLD)return Job.GUARD;
-            int stage=session.runner.best;
-            if(stage>=7 && stage<10){
-                if(slot==1 && player.getY()>40 && lead.bag.count(ItemTags.LOGS_THAT_BURN)<4)return Job.WOOD;
-                if(slot==2 && (player.getArmorValue()<15 || lead.bag.count(ItemTags.STONE_TOOL_MATERIALS)<28))return Job.MINER;
-                if(slot==3 && player.getY()>35 && lead.bag.count(Bag::edible)<5)return Job.FOOD;
-            }
-            return switch(slot) {
-                case 1 -> stage<5 && (stage<3 || player.getY()>32)?Job.WOOD:stage<=7 && player.getY()>50 && lead.bag.count(Bag::edible)<5?Job.FOOD:Job.GUARD;
-                case 2 -> stage<6 || stage==7 && session.runner.ironForArmor()>0?Job.MINER:Job.GUARD;
-                case 4 -> stage<8 && lead.bag.count(Bag::edible)<8?Job.FOOD:Job.SPEEDRUNNER;
-                case 7 -> stage<6 || stage==7 && session.runner.ironForArmor()>0?Job.MINER:Job.SPEEDRUNNER;
-                case 8 -> stage<5 && lead.bag.count(ItemTags.LOGS_THAT_BURN)<6?Job.WOOD:Job.SPEEDRUNNER;
-                default -> Job.GUARD;
-            };
+            return role!=Job.AUTO?role:task==null?Job.GUARD:task.job;
         }
-        void end(){w.hands.stop();bot.retire();}
+        String assignment(){
+            if(role!=Job.AUTO)return role.title();
+            if(delivering)return "Delivery";
+            if(escort!=null)return "Escort";
+            return task!=null && task.find!=null ? switch(task){
+                case IRON -> "Iron miner";
+                case STONE -> "Stone miner";
+                case FUEL -> "Coal miner";
+                case FLINT -> "Flint";
+                default -> job().title();
+            }:job().title();
+        }
+        void end(){benches.release(bot);w.hands.stop();bot.retire();}
         void clearPost(){
             post=null;assigned=null;postAt=0;w.nav.avoidSite(null);w.recovery.clear();
         }
@@ -499,6 +576,7 @@ final class Crew implements AutoCloseable {
                 portal=null;delivering=false;
                 if(session.runner!=null && player.level()==bot.level())r.useStation(session.runner.station());
                 w.combat.stance=lead.combat.stance;
+                shareSurplus();
                 r.tick();
                 fighting=bot.tickCount-w.combat.lastSwing<12;
                 if(r.best>announced){
@@ -523,23 +601,27 @@ final class Crew implements AutoCloseable {
                 AstraPlay.note(bot.getPlainTextName()+" • "+job.title());
             }
             if(protect(job))return;
-            if(w.recovery.check(null,session.runner!=null && job!=Job.GUARD)){delivering=false;miss=bot.tickCount+10;return;}
+            if(w.recovery.check(null,session.runner!=null && job==Job.MINER)){delivering=false;miss=bot.tickCount+10;return;}
             if(bag.eat()) {w.action="Eating";return;}
             if(w.gear.nearby())return;
             if(distance>26*26) {follow("Regrouping");return;}
-            Predicate<ItemStack> supplies=stack->stack.is(ItemTags.LOGS_THAT_BURN) || stack.is(Items.RAW_IRON)
+            Predicate<ItemStack> supplies=stack->session.runner!=null && routeItem(stack) ||
+                    stack.is(ItemTags.LOGS_THAT_BURN) || stack.is(Items.RAW_IRON)
                     || stack.is(Items.IRON_INGOT) || stack.is(ItemTags.COALS) || stack.is(Items.FLINT) ||
                     stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER) || Bag.edible(stack);
-            boolean startingMiner=job==Job.MINER && !bag.has(Items.STONE_PICKAXE) && !bag.has(Items.IRON_PICKAXE);
-            boolean blocks=job==Job.MINER && !startingMiner && session.runner!=null && session.runner.best>=7 &&
-                    lead.bag.count(ItemTags.STONE_TOOL_MATERIALS)<28 && bag.count(ItemTags.STONE_TOOL_MATERIALS)>=6;
-            if(blocks)supplies=supplies.or(stack->stack.is(ItemTags.STONE_TOOL_MATERIALS));
-            boolean ready=blocks || bag.has(Items.RAW_IRON) || bag.has(Items.IRON_INGOT) || bag.has(Items.FLINT) ||
-                    bag.has(ItemTags.COALS) || bag.count(Bag::edible)>=2 || bag.count(Items.ARROW)>0 ||
-                    bag.count(Items.STRING)>0 || bag.count(ItemTags.LOGS_THAT_BURN)>=(job==Job.WOOD?2:1) && !startingMiner;
-            if(session.supplies.includes(player) && session.supplies.includes(bot)){
-                // Linked materials already count at the destination.
-                delivering=false;ready=false;
+            boolean linked=session.supplies.includes(player) && session.supplies.includes(bot);
+            boolean ready=false;
+            if(linked)delivering=false;
+            else {
+                boolean startingMiner=job==Job.MINER && task!=Task.FLINT && !bag.has(Items.STONE_PICKAXE)
+                        && !bag.has(Items.IRON_PICKAXE) && !bag.has(Items.DIAMOND_PICKAXE);
+                boolean blocks=needStone && !startingMiner && bag.count(ItemTags.STONE_TOOL_MATERIALS)>=(job==Job.MINER?6:1);
+                if(blocks)supplies=supplies.or(stack->stack.is(ItemTags.STONE_TOOL_MATERIALS));
+                ready=blocks || session.runner!=null && bag.count(Crew::routeItem)>0 || bag.has(Items.RAW_IRON) || bag.has(Items.IRON_INGOT) || bag.has(Items.FLINT) ||
+                        bag.has(ItemTags.COALS) || bag.count(Bag::edible)>=(job==Job.FOOD?2:1) || bag.has(Items.ARROW) ||
+                        bag.has(Items.STRING) || bag.has(Items.FEATHER) ||
+                        !startingMiner && bag.count(ItemTags.LOGS_THAT_BURN)>=(job==Job.WOOD?2:1);
+                if(!ready)delivering=false;
             }
             if(ready && !delivering && bot.tickCount>miss) {
                 delivering=true;deliveryStart=bot.tickCount;
@@ -552,17 +634,26 @@ final class Crew implements AutoCloseable {
                 }
                 if(bot.tickCount-deliveryStart<470) {
                     w.action="Bringing supplies";
-                    if(!w.travel(player.blockPosition(),1.2,session.runner!=null))w.nav.reset();
+                    if(!w.travel(player.blockPosition(),1.2,session.runner!=null && job==Job.MINER))w.nav.reset();
                     return;
                 }
                 delivering=false;miss=bot.tickCount+75;
             }
-            if(job==Job.WOOD && lead.bag.count(ItemTags.LOGS_THAT_BURN)<10) {
+            if(job==Job.WOOD && (task!=null || lead.bag.count(ItemTags.LOGS_THAT_BURN)<10)) {
                 w.gather(Survey.Find.LOG);return;
             }
+            if(job==Job.MINER && task==Task.FLINT) {w.gather(Survey.Find.GRAVEL);return;}
             if(job==Job.MINER) {
+                // Linked logs belong to the whole team. Prioritize the first
+                // pickaxe so several helpers cannot consume its last planks.
+                if(linked && task!=null && session.runner.best<2 && !bag.has(ItemTags.PICKAXES)) {
+                    if(needWood)w.gather(Survey.Find.LOG);
+                    else {w.action="Covering first craft";bot.look(player.getEyePosition());}
+                    return;
+                }
                 if(session.runner!=null)r.useStation(session.runner.station());
                 if(!r.starter(true))return;
+                if(task!=null){w.gather(task.find);return;}
                 int count=lead.bag.count(Items.RAW_IRON)+lead.bag.count(Items.IRON_INGOT);
                 if(count<7 && (session.runner==null || session.runner.best<5) || session.runner!=null && session.runner.best==7 && count<session.runner.ironForArmor()) {w.gather(Survey.Find.IRON);return;}
                 if(session.runner!=null && session.runner.best>=7 && session.runner.best<10) {
@@ -571,19 +662,40 @@ final class Crew implements AutoCloseable {
                 }
                 if(!lead.bag.has(ItemTags.COALS) && !bag.has(ItemTags.COALS)){w.gather(Survey.Find.COAL);return;}
             }
-            if(job==Job.FOOD && lead.bag.count(Bag::edible)<10 && r.forage(false))return;
-            if(w.collect(stack->stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER),5))return;
+            if(job==Job.FOOD && (task!=null || lead.bag.count(Bag::edible)<10) && r.forage(false))return;
+            // Reserve loose supplies by entity ID, and let guards bring back
+            // abandoned drops without stealing the miner's active pickup.
+            if(job==Job.GUARD && role==Job.AUTO && session.runner!=null) {
+                if(w.collect(stack->SupplyLink.supply(stack) &&
+                        (routeItem(stack) || needWood && stack.is(ItemTags.LOGS_THAT_BURN) || needStone && stack.is(ItemTags.STONE_TOOL_MATERIALS)
+                        || needCoal && stack.is(ItemTags.COALS) || stack.is(Items.RAW_IRON) || stack.is(Items.IRON_INGOT)
+                        || stack.is(Items.FLINT) || stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER)
+                        || Bag.edible(stack)),4,true))return;
+                if(escort!=null && escort.isAlive() && escort.level()==bot.level() && escort.distanceToSqr(player)<22*22 &&
+                        escort.distanceToSqr(player)>6*6 && Math.abs(escort.getY()-bot.getY())<4){
+                    w.action="Escorting "+escort.getPlainTextName();
+                    if(bot.distanceToSqr(escort)>20) {
+                        if(w.nav.go(escort.blockPosition(),3.4))return;
+                    } else if(bot.distanceToSqr(escort)>5){bot.look(escort.getEyePosition());return;}
+                }
+            } else if(w.collect(stack->stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER),5))return;
             if(members.size()>12 && slot>6 && distance<26*26){
                 // Keep the inner ring free for deliveries, pickups and crafting.
                 double theta=slot*2.39996;
-                double radius=3+Math.sqrt(slot)*.78;
+                double radius=3+Math.sqrt(slot)*1.13;
                 var goal=player.blockPosition().offset((int)Math.round(Math.cos(theta)*radius),0,(int)Math.round(Math.sin(theta)*radius));
                 var post=Terrain.landing(bot.level(),goal,3);
+                if(post==null)post=Terrain.landing(bot.level(),goal.above(3),3);
                 if(post!=null && bot.level().getFluidState(post).isEmpty()){
                     if(bot.blockPosition().distSqr(post)>3.5) {
                         w.action="Covering team";
                         if(w.nav.go(post,1.25))return;
                     }else{w.action="Guarding";bot.look(player.getEyePosition());return;}
+                }
+                // If the assigned post falls in a tree or over a ravine,
+                // keep an existing safe post rather than piling onto the lead.
+                if(distance>=25 && distance<17*17 && bot.onGround() && Math.abs(bot.getY()-player.getY())<5){
+                    w.action="Guarding";bot.look(player.getEyePosition());return;
                 }
             }
             if(distance>20)follow("Following");
@@ -612,7 +724,7 @@ final class Crew implements AutoCloseable {
         void follow(String text) {
             w.action=text;
             if(!w.nav.go(player.blockPosition(),2.4)) {
-                if(session.runner!=null && Math.abs(bot.getY()-player.getY())>2)w.excavate(player.blockPosition());
+                if(session.runner!=null && job()==Job.MINER && Math.abs(bot.getY()-player.getY())>2)w.excavate(player.blockPosition());
                 w.nav.reset();
             }
         }
@@ -630,6 +742,39 @@ final class Crew implements AutoCloseable {
             w.combat.fight(threat);w.action="Protecting team";return true;
         }
 
+        // Explicit runners remain on their own routes. Pass only plain excess
+        // supplies when within reach, without emptying a runner's toolkit.
+        void shareSurplus(){
+            if(bot.tickCount<aidAt || session.runner==null || bot.level()!=player.level() ||
+                bot.isUsingItem() || r.fire.busy() || r.trip.casting() || bot.distanceToSqr(player)>10 ||
+                session.supplies.includes(bot) && session.supplies.includes(player))return;
+            aidAt=bot.tickCount+32;
+            if(!bot.hasLineOfSight(player))return;
+            if(needWood && lead.bag.count(ItemTags.LOGS_THAT_BURN)<6)
+                donate(s->s.is(ItemTags.LOGS_THAT_BURN),4,2);
+            if(needStone && lead.bag.count(ItemTags.STONE_TOOL_MATERIALS)<20)
+                donate(s->s.is(ItemTags.STONE_TOOL_MATERIALS),8,8);
+            if(needCoal && lead.bag.count(ItemTags.COALS)<2)donate(s->s.is(ItemTags.COALS),2,1);
+            if(lead.bag.count(Bag::edible)<4)donate(Bag::edible,4,2);
+        }
+        void donate(Predicate<ItemStack> type,int keep,int limit){
+            Predicate<ItemStack> eligible=s->SupplyLink.supply(s) && type.test(s);
+            int left=Math.min(limit,bag.count(eligible)-keep);
+            if(left<=0)return;
+            for(var item:bag.inv.getNonEquipmentItems()){
+                if(!eligible.test(item))continue;
+                int n=Math.min(left,item.getCount());
+                var gift=item.copyWithCount(n);
+                lead.bag.inv.add(gift);
+                n-=gift.getCount();
+                if(n>0){
+                    item.shrink(n);left-=n;total+=n;
+                    bag.inv.setChanged();lead.bag.inv.setChanged();session.supplies.dirty();
+                    AstraPlay.note(bot.getPlainTextName()+" shared "+n+" spare items");
+                }
+                if(left<=0)return;
+            }
+        }
         void pass(Predicate<ItemStack> select) {
             int n=0;String name="";
             for(int i=0;i<net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE;i++) {
@@ -645,7 +790,7 @@ final class Crew implements AutoCloseable {
             if(n>0) {
                 bot.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
                 bag.inv.setChanged();lead.bag.inv.setChanged();
-                total+=n;w.action="Delivered "+name;
+                session.supplies.dirty();total+=n;w.action="Delivered "+name;
                 AstraPlay.note(bot.getPlainTextName()+" handed over "+n+" "+name);
             } else w.action="No room for supplies";
         }

@@ -57,6 +57,18 @@ public final class PlatformCheck {
     }
     private static void profiles(){
         check(CreatorSkins.selected==CreatorSkins.OFF,"skins default off");
+        check(CreatorSkins.NAMES.getFirst().equals("DrDonutt"),"first creator");
+        check(CreatorSkins.NAMES.stream().map(n->n.toLowerCase(java.util.Locale.ROOT)).distinct().count()
+                ==CreatorSkins.NAMES.size() && CreatorSkins.NAMES.size()>AstraPlay.BOT_LIMIT,"one creator per bot");
+        check(CreatorSkins.NAMES.get(2).equals("0823k"),"third creator");
+        for(String name:CreatorSkins.NAMES){
+            var ref=CreatorSkins.reference(name);
+            check(ref!=null && ref.hasSignature() && ref.name().equals("textures"),"missing skin reference "+name);
+            var data=new String(java.util.Base64.getDecoder().decode(ref.value()),StandardCharsets.UTF_8);
+            String url=com.google.gson.JsonParser.parseString(data).getAsJsonObject().getAsJsonObject("textures")
+                    .getAsJsonObject("SKIN").get("url").getAsString();
+            check(url.matches("https?://textures[.]minecraft[.]net/texture/[0-9a-f]+"),"skin host "+name);
+        }
         for(int first=0;first<CreatorSkins.NAMES.size();first++){
             var seen=new HashSet<String>();
             var ids=new HashSet<java.util.UUID>();

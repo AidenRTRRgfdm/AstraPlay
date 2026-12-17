@@ -1,11 +1,11 @@
-# AstraPlay 1.4.2
+# AstraPlay 1.4.4
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. If AstraPlay is running, press **K**, save your world and quit Minecraft.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.2.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.4.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -14,9 +14,11 @@ The bots mine, place blocks, use buckets, eat and fight in your actual world. St
 
 Before a game, open **J → Skins → Creator skins**, choose the first name and click **Done**. You can pick a different first bot under **Groups → New group → Skins**. Existing groups keep their selection. Choose **Astra names** to restore the original names. The setting resets when the world closes.
 
-The roster starts with DrDonut, Jettism, 0328k, Dream, Farex, Pastagamer08 and WiZoX. The other names are ClownPierce, Technoblade, Sapnap, TommyInnit, Purpled, ParrotX2, MinuteTech, rekrap2, Wemmbu, Boosfer and DaQuavis. After the last profile the roster repeats. Bots have their own IDs and a visible `_Bot` suffix, with a number for repeats. Group prefixes and the 16-character limit can shorten long names. Use the exact label in **Edit bots** to target one bot.
+There are 108 profiles. Page 1 starts with **DrDonutt**, Jettism, 0823k, Dream, Farex, Pastagamer08 and WiZoX. Use **Next**, **Prev** or scroll for 90 more names on pages 2–6, sorted alphabetically. Those names come from the community [DonutSMP Media Players directory](https://donutsmpstats.net/players). The list is a snapshot. Roles and usernames can change.
 
-The optional roster uses Minecraft’s public profile and skin services. The host looks up signed textures in the background. Click **Start now** to skip waiting. Unavailable profiles keep their bot names and default Minecraft appearance. To retry, return to **Skins** and confirm your choice before starting a new group.
+Pick any first name. The team follows the list from there and wraps to the beginning. Even a leader with 100 helpers gets 101 different names. Bots have their own IDs and a visible `_Bot` suffix, with a number for repeats. Group prefixes and the 16-character limit can shorten long names. Use the exact label in **Edit bots** to target one bot.
+
+Minecraft downloads the skin images from its texture service. The mod includes a snapshot of signed public skin links. For up to 10 profiles at a time, AstraPlay checks for current skins first and uses the snapshot as a fallback. Larger requests use the snapshot directly to avoid rate limits. Those skins may differ from what the players wear today. Every link must pass Minecraft’s signature check. **Start now** skips waiting. Missing skins keep their bot names and use the default Minecraft appearance.
 
 ## Quick controls
 
@@ -24,8 +26,8 @@ The optional roster uses Minecraft’s public profile and skin services. The hos
 | --- | --- |
 | Give Astra your controls | Pick **Play as me** in Survival. Movement keys take control back. K stops everything. |
 | Add workers during a run | **Add bot**, or **Team** to choose a count and apply changes. |
-| Have them work together | **All Auto** distributes gathering, defense and extra runner jobs as the team progresses. |
-| Run extra speedrunners | Choose up to **100** helpers, then **All speedrunners**. For exactly 100 bots including a separate leader, choose 99 helpers. |
+| Have them work together | **All Auto** keeps one leader on the run. Helpers split up to gather missing materials, carry supplies, escort workers and guard the portal. |
+| Run extra speedrunners | Choose up to **100** helpers, then **All speedrunners**. They keep their own routes, share nearby workbenches and pass spare supplies when close. For exactly 100 bots including a separate leader, choose 99 helpers. |
 | Run PvP somewhere else | Move to the second location. Choose **Groups → New group → Bot match**. Use Groups to switch between them. |
 | Have bots hunt you | **Manhunt → 1–100 → Start hunt**. Stand in Survival. Move two blocks from the start or hit a hunter. |
 | Share materials | **Link packs → Bots only → Apply**. Choose **Bots + me** in Survival to include your own backpack. |
@@ -71,6 +73,12 @@ Choose **100** in Helpers or Manhunt. The **−10**, **−1**, **+1** and **+10*
 Above ten, bots appear in batches on clear, loaded ground. Use an open area with room for everyone. If the area is too cramped the game reports how many fit. **K** cancels pending spawns too. Wait for the group to finish spawning before using **All bots** so the edit reaches everyone. Click the current name in **Edit bots** to jump to a bot by page, or use **Prev** from the first bot to reach the last one.
 
 Large groups can slow your computer, especially when runners explore in different directions. Start with a few and increase the count gradually. You can reduce it with **J → Team → Apply team**. Removing a bot can drop its items in the world.
+
+## One team, one speedrun
+
+Choose **All Auto** to send everyone after the same goal. Open **J → Activity → Team status** in a large group to check assignments. The team checks its stock about once a second. A few helpers gather timber, food, iron, stone, coal and flint. Others cover workers, recover leftover drops and spread out to guard the camp. You can still assign jobs by hand.
+
+Nearby teammates look for a real crafting table before building one. One bot builds while the others wait. A separate group, a distant mine or a blocked path can require another table. Existing tables stay in the world. **Separate** packs still allow handoffs. Choose **Link packs → Bots only** for shared materials without the trip back.
 
 ## When a leader falls
 

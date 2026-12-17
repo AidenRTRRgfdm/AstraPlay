@@ -27,6 +27,8 @@ final class Runner {
     final Expedition trip;
     private static final Object P=ItemTags.PLANKS, S=Items.STICK, C=ItemTags.STONE_TOOL_MATERIALS, I=Items.IRON_INGOT;
     private BlockPos table,placedTable;
+    private ServerLevel tableWorld;
+    private final java.util.Map<BlockPos,Integer> blockedTables=new java.util.HashMap<>();
     private int packUntil,packRetry;
     final Smelting fire;
     private int waitUntil, tableMiss, gathered, goalUntil, goalStart;
@@ -41,7 +43,7 @@ final class Runner {
 
     Runner(Worker worker) {
         w=worker;bot=w.bot;bag=w.bag;trip=new Expedition(this);fire=new Smelting(this);
-        previous=bot.level();
+        previous=tableWorld=bot.level();
     }
 
     void goal(Goal plan,int ticks) {
@@ -79,18 +81,20 @@ final class Runner {
         if (w.collect(Bag::edible,9))return true;
         if (bag.has(Items.HAY_BLOCK)) { make("Turning hay into wheat",1,Items.HAY_BLOCK);return true; }
         if (bag.count(Items.WHEAT)>=3 && bench()) {make("Baking bread",3,Items.WHEAT,Items.WHEAT,Items.WHEAT);return true;}
-        Mob food=mob(23,e->!e.isBaby() && (e.getType()==EntityType.COW || e.getType()==EntityType.PIG ||
+        var crew=w.survey.team;
+        Mob food=mob(23,e->!e.isBaby() && (crew==null || crew.canHunt(bot,e)) && (e.getType()==EntityType.COW || e.getType()==EntityType.PIG ||
                 e.getType()==EntityType.SHEEP || e.getType()==EntityType.CHICKEN));
         if(food==null) {
             if(required) {w.action="Looking for food";w.explore();}
             return required;
         }
+        if(crew!=null)crew.hunting(bot,food);
         w.combat.fight(food);w.action="Hunting for food";return true;
     }
 
     void replan(boolean persistent) {
         if(persistent) {
-            if(table!=null && Terrain.see(bot,table)==null){table=null;tableMiss=0;}
+            if(table!=null && Terrain.see(bot,table)==null)abandonBench();
             trip.retry();goalUntil=0;
         }
         waitUntil=0;
@@ -99,7 +103,7 @@ final class Runner {
     void tick() {
         w.begin();
         if (bot.level()!=previous) {
-            previous=bot.level();table=placedTable=null;packUntil=packRetry=0;fire.clear();
+            previous=bot.level();checkTableWorld();fire.clear();
             trip.arrived();
         }
         if(w.escapeHazard())return;
@@ -337,10 +341,13 @@ final class Runner {
     // Reuse a bench the runner personally placed. A shared or existing table
     // never gets broken just because a runner is about to leave for a mine.
     boolean packBench() {
+        checkTableWorld();
+        var shared=teamBenches();
         int now=bot.tickCount;
         if(bag.has(Items.CRAFTING_TABLE)){packUntil=0;return true;}
         if(placedTable!=null && now>=packRetry && placedTable.distSqr(bot.blockPosition())<12*12
                 && bot.level().isLoaded(placedTable) && bot.level().getBlockState(placedTable).is(Blocks.CRAFTING_TABLE)
+                && (shared==null || !shared.shared(bot,placedTable))
                 && (w.survey.team==null || bag.count(ItemTags.PLANKS)+bag.count(ItemTags.LOGS_THAT_BURN)*4<4)) {
             if(packUntil==0)packUntil=now+230;
             if(now<packUntil){
@@ -362,27 +369,68 @@ final class Runner {
         return false;
     }
 
-    BlockPos station(){return table;}
+    private TeamBenches teamBenches(){
+        Crew crew=w.survey.team;
+        return crew!=null && (crew.size()>0 || crew.pending()>0)?crew.benches:null;
+    }
+    // Miner helpers can call starter() directly without passing through tick().
+    private void checkTableWorld(){
+        if(tableWorld==bot.level())return;
+        tableWorld=bot.level();table=placedTable=null;
+        blockedTables.clear();tableMiss=packUntil=packRetry=0;
+    }
+    private void abandonBench(){
+        if(table!=null && teamBenches()!=null)blockedTables.put(table,bot.tickCount+350);
+        table=null;tableMiss=0;
+    }
+    BlockPos station(){return tableWorld==bot.level()?table:null;}
     void useStation(BlockPos other){
-        if(other!=null && table==null && other.distSqr(bot.blockPosition())<=46)table=other;
+        checkTableWorld();
+        if(other!=null && table==null && other.distSqr(bot.blockPosition())<=46 &&
+                blockedTables.getOrDefault(other,0)<=bot.tickCount)table=other;
     }
     boolean bench() {
+        checkTableWorld();
         ServerLevel world=bot.level();
-        if(table!=null && (!world.isLoaded(table) || !world.getBlockState(table).is(Blocks.CRAFTING_TABLE)))table=null;
-        if(table!=null && Terrain.see(bot,table)!=null) {Drive.look(bot,Vec3.atCenterOf(table));tableMiss=0;return true;}
-        if(table!=null && table.distSqr(bot.blockPosition())<13*13 && ++tableMiss<150 && w.travel(table,1.6,false)) {
-            w.action="Returning to workbench";return false;
+        TeamBenches shared=teamBenches();
+        if(table!=null && (!world.isLoaded(table) || !world.getBlockState(table).is(Blocks.CRAFTING_TABLE)
+                || (shared==null?table.distSqr(bot.blockPosition())>=13*13:!TeamBenches.nearby(bot.blockPosition(),table)))){
+            table=null;tableMiss=0;
         }
-        table=null;tableMiss=0;
+        if(table==null && shared!=null){
+            blockedTables.entrySet().removeIf(e->e.getValue()<=bot.tickCount);
+            var choice=shared.choose(bot,blockedTables.keySet());
+            if(choice.waiting()){w.action="Waiting for team workbench";return false;}
+            table=choice.table();
+        }
+        if(table!=null) {
+            if(shared!=null)shared.using(bot,table);
+            if(Terrain.see(bot,table)!=null) {
+                Drive.look(bot,Vec3.atCenterOf(table));tableMiss=0;return true;
+            }
+            if(++tableMiss<(shared==null?150:90) && w.travel(table,1.6,false)) {
+                w.action=shared==null?"Returning to workbench":"Going to team workbench";return false;
+            }
+            // A blocked table is only blocked for this worker. Other workers
+            // can still reach it, and this one can retry a different route.
+            abandonBench();
+            if(shared!=null){w.nav.reset();return false;}
+        }
         if(!bag.has(Items.CRAFTING_TABLE)) {
             if(planks(4))make("Crafting workbench",2,P,P,P,P);
+            else if(shared!=null)shared.release(bot);
             return false;
         }
         table=w.hands.station(Items.CRAFTING_TABLE);
-        if(table!=null){placedTable=table;packUntil=packRetry=0;}
+        if(table!=null){
+            placedTable=table;packUntil=packRetry=0;
+            if(shared!=null)shared.placed(bot,table);
+        }
         w.action="Placing workbench";
-        if(table==null && w.hands.digging==null)w.explore();
+        if(table==null && w.hands.digging==null){
+            if(shared!=null)shared.release(bot);
+            w.explore();
+        }
         return false;
     }
-
 }

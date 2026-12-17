@@ -54,10 +54,12 @@ jobs:
       - name: Check the playable JAR
         shell: bash
         run: |
-          file=build/libs/AstraPlay-1.21.11-1.4.2.jar
+          file=build/libs/AstraPlay-1.21.11-1.4.4.jar
           jar tf "$file" | tr -d '\r' > build/contents.txt
           grep -Fx 'assets/astraplay/icon.png' build/contents.txt
           grep -Fx 'dev/astraplay/AstraClient.class' build/contents.txt
           grep -Fx 'dev/astraplay/CreatorSkins.class' build/contents.txt
+          grep -Fx 'dev/astraplay/creator-textures.txt' build/contents.txt
+          grep -Fx 'dev/astraplay/TeamBenches.class' build/contents.txt
           if grep -E 'SmokeTest|PlatformCheck|^net/minecraft/' build/contents.txt; then exit 1; fi
           shasum -a 256 "$file" || sha256sum "$file"

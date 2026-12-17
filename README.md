@@ -4,26 +4,26 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 
 **Minecraft Java 1.21.11** · **Fabric** · **macOS and Windows** · **Java 21**
 
-[Download the mod](https://github.com/AidenRTRRgfdm/AstraPlay/releases/latest/download/AstraPlay-1.21.11-1.4.2.jar) · [Full controls and commands](GUIDE.md) · [Release notes](CHANGELOG.md)
+[Published releases](https://github.com/AidenRTRRgfdm/AstraPlay/releases/latest) · [Full controls and commands](GUIDE.md) · [Release notes](CHANGELOG.md)
 
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.2.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.4.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
 
 <p align="center">
   <img src="art/controls.png" width="48%" alt="J panel with Local, GPT-6.3 Astra, Speedrun, Duel me, Bot match, Follow me and Manhunt">
-  <img src="art/skins.png" width="48%" alt="Optional creator roster with WiZoX selected as the first bot">
+  <img src="art/skins.png" width="48%" alt="DonutSMP media page in the creator picker">
 </p>
 
 ## Choose a challenge
 
 | Goal | In the J menu |
 | --- | --- |
-| Start a team | **Helpers → 3 → All Auto → Done → Speedrun**. Bots share tasks, split iron between furnaces and give the portal builder room. |
+| Start a team | **Helpers → 3 → All Auto → Done → Speedrun**. One leader runs. Helpers share workbenches, gather missing supplies, deliver them and guard the team. |
 | Race the hunters | **Manhunt → choose a count → Start hunt**. Move two blocks or hit a hunter to start the chase. |
 | Start a second group | Move to another location. Choose **Groups → New group → Bot match** to run a duel while the first team keeps working. |
 | Move items | Choose **Inventory → a bot** or **All packs**. Use **Link packs** to let the team share supplies. |
@@ -48,7 +48,7 @@ The host’s CLI receives a short snapshot of gameplay, including health, resour
 
 Use your own single-player world or host it with Essential. Once shared, press **J → Enable for this world**. Guests can see the bots and accept or decline sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
 
-Creator skins are optional. The game looks up public Minecraft profiles online and checks signed textures. Bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skins ship in the mod. The usernames identify public profiles and imply no endorsement.
+The optional roster has 108 profiles, including 90 additional usernames from the [DonutSMP Media Players directory](https://donutsmpstats.net/players). Browse with **Next**, **Prev** or the scroll wheel. Small groups check for current skins. Larger groups use the included snapshot of public skin links. Minecraft verifies the signatures and downloads the images from its texture service. Bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skin images ship in the mod. The usernames identify public profiles and imply no endorsement.
 
 ## Troubleshooting and removal
 
@@ -65,7 +65,7 @@ Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the r
 gradle --no-daemon remapJar platformCheck gameCheck
 ```
 
-The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
 
 ## Credits
 
