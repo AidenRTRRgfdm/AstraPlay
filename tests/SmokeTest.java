@@ -30,8 +30,9 @@ public class SmokeTest {
         });
     }
 
-    private static BlockPos pad(GameTestHelper h) {
-        BlockPos p=h.absolutePos(new BlockPos(1,3,1));
+    private static BlockPos pad(GameTestHelper h) {return pad(h,3);}
+    private static BlockPos pad(GameTestHelper h,int height) {
+        BlockPos p=h.absolutePos(new BlockPos(1,height,1));
         for(int x=-1;x<=6;x++) for(int z=-1;z<=6;z++) h.getLevel().setBlockAndUpdate(p.offset(x,-1,z),Blocks.STONE.defaultBlockState());
         return p;
     }
@@ -89,6 +90,49 @@ public class SmokeTest {
                 System.out.println("ARMOR PASS four recipes and shield, full pack swap, manual and upgrade. ticks="+a.tickCount);
                 a.getInventory().clearContent();a.retire();h.succeed();
             }
+        });
+    }
+
+    @GameTest(maxTicks=100,skyAccess=true)
+    public void sharedBench(GameTestHelper h) {
+        // Keep the team's workbench search above the gear and furnace fixtures.
+        var level=h.getLevel();
+        var camp=pad(h,15).offset(3,0,3);
+        var host=new Avatar(level,"BenchHost",Vec3.atBottomCenterOf(camp.north(3)),false);
+        host.join();
+        var game=Session.start(7,host,Session.Mode.RUN,false,false,null);
+        game.team.resize(4,Crew.Job.SPEEDRUNNER);
+        var actors=game.actors();
+        BlockPos[] spots={camp,camp.west(2),camp.east(2),camp.north(2),camp.south(2)};
+        for(int i=0;i<actors.size();i++){
+            var bot=actors.get(i);
+            bot.snapTo(Vec3.atBottomCenterOf(spots[i]),0,0);
+            bot.connection.resetPosition();
+            // Each runner has enough to independently build a table and a pick.
+            var inv=bot.getInventory();
+            inv.setItem(0,new ItemStack(Items.OAK_PLANKS,40));
+            inv.setItem(1,new ItemStack(Items.STICK,4));
+            inv.setItem(2,new ItemStack(Items.COBBLESTONE,5));
+        }
+        h.onEachTick(()->{
+            if(host.isRemoved())return;
+            boolean live=game.tick();
+            long picks=actors.stream().filter(a->a.getInventory().countItem(Items.STONE_PICKAXE)==1).count();
+            if(live && actors.size()==5 && picks<5 && h.getTick()<80)return;
+            int tables=0;
+            for(var pos:BlockPos.betweenClosed(camp.offset(-4,-1,-4),camp.offset(4,2,4))){
+                if(!level.getBlockState(pos).is(Blocks.CRAFTING_TABLE))continue;
+                tables++;
+                level.setBlockAndUpdate(pos.immutable(),Blocks.AIR.defaultBlockState());
+            }
+            int spare=actors.stream().mapToInt(a->a.getInventory().countItem(Items.CRAFTING_TABLE)).sum();
+            int planks=actors.stream().mapToInt(a->a.getInventory().countItem(Items.OAK_PLANKS)).sum();
+            actors.forEach(a->a.getInventory().clearContent());
+            game.close();host.retire();
+            String result="picks="+picks+" tables="+tables+" spare="+spare+" planks="+planks;
+            if(!live || picks!=5 || tables!=1 || spare!=0 || planks!=5*40-4)h.fail("Shared workbench "+result);
+            System.out.println("TEAMWORK PASS "+result);
+            h.succeed();
         });
     }
 
