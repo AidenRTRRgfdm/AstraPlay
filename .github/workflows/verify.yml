@@ -1,24 +1,51 @@
-name: Import verified AstraPlay source
+name: Check macOS and Windows
 on: workflow_dispatch
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
-  import:
-    if: github.repository == 'AidenRTRRgfdm/AstraPlay' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  minecraft:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    name: Fabric 1.21.11 on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
-      - name: Verify the package and expand it into source files
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '9.3.0'
+          cache-disabled: true
+      - name: Install the CLI for offline checks
+        shell: bash
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 96e0fc95ad1db2d51d3c3d59e9d76f23a8a61b6c
-          echo '658764be302911c1a8af78fffdbceea78bcac1f176a6bc7b2f34397bf0908d92  AstraPlay-project.zip' | sha256sum -c -
-          unzip -qn AstraPlay-project.zip
-          git rm AstraPlay-project.zip
-          git add -- .gitattributes .gitignore CHANGELOG.md GUIDE.md README.md build.gradle gradle.properties settings.gradle art src tests
-          test "$(git diff --cached --name-only --diff-filter=A | wc -l)" -eq 58
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish AstraPlay for Minecraft Java 1.21.11 with controls, skins and tests'
-          git push origin HEAD:main
+          npm install --prefix build/cli --ignore-scripts --no-save --no-fund --no-audit @openai/codex@0.178.0
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            exe=$(find "$PWD/build/cli" -type f -path '*/vendor/*/bin/codex' -print -quit)
+            test -x "$exe"
+            echo "CODEX_INSTALL_DIR=$(dirname "$exe")" >> "$GITHUB_ENV"
+          fi
+      - name: Build, verify the CLI and run Minecraft GameTests
+        env:
+          NPM_CONFIG_PREFIX: ${{ github.workspace }}/build/cli
+          ASTRAPLAY_TEST_CLI: 'true'
+        run: gradle --no-daemon --max-workers=2 --stacktrace remapJar platformCheck gameCheck
+      - name: Check the playable JAR
+        shell: bash
+        run: |
+          file=build/libs/AstraPlay-1.21.11-1.4.2.jar
+          jar tf "$file" | tr -d '\r' > build/contents.txt
+          grep -Fx 'assets/astraplay/icon.png' build/contents.txt
+          grep -Fx 'dev/astraplay/AstraClient.class' build/contents.txt
+          grep -Fx 'dev/astraplay/CreatorSkins.class' build/contents.txt
+          if grep -E 'SmokeTest|PlatformCheck|^net/minecraft/' build/contents.txt; then exit 1; fi
+          shasum -a 256 "$file" || sha256sum "$file"
