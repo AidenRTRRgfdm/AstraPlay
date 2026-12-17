@@ -1,0 +1,24 @@
+name: Import verified AstraPlay source
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'AidenRTRRgfdm/AstraPlay' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Verify the package and expand it into source files
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 96e0fc95ad1db2d51d3c3d59e9d76f23a8a61b6c
+          echo '658764be302911c1a8af78fffdbceea78bcac1f176a6bc7b2f34397bf0908d92  AstraPlay-project.zip' | sha256sum -c -
+          unzip -qn AstraPlay-project.zip
+          git rm AstraPlay-project.zip
+          git add -- .gitattributes .gitignore CHANGELOG.md GUIDE.md README.md build.gradle gradle.properties settings.gradle art src tests
+          test "$(git diff --cached --name-only --diff-filter=A | wc -l)" -eq 58
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish AstraPlay for Minecraft Java 1.21.11 with controls, skins and tests'
+          git push origin HEAD:main
