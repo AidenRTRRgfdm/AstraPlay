@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "astraplay",
+  "version": "1.4.2",
+  "name": "AstraPlay",
+  "icon": "assets/astraplay/icon.png",
+  "contact": {
+    "homepage": "https://github.com/AidenRTRRgfdm/AstraPlay",
+    "sources": "https://github.com/AidenRTRRgfdm/AstraPlay",
+    "issues": "https://github.com/AidenRTRRgfdm/AstraPlay/issues"
+  },
+  "description": "Control your own character or lead a team of survival players in local worlds, with optional GPT-6.3 Astra strategy.",
+  "authors": [
+    "AnRRgm & Codex"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.astraplay.AstraPlay"
+    ],
+    "client": [
+      "dev.astraplay.AstraClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "mixins": [
+    "astraplay.mixins.json"
+  ]
+}

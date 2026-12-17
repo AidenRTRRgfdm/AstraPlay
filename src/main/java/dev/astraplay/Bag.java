@@ -1,0 +1,208 @@
+package dev.astraplay;
+
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.block.state.BlockState;
+
+final class Bag {
+    final ServerPlayer bot;
+    final Inventory inv;
+
+    SupplyLink link;
+    final PackSpace space;
+    Bag(ServerPlayer bot) { this.bot=bot; this.inv=bot.getInventory();space=new PackSpace(this); }
+    boolean makeRoom(ItemStack incoming){return space.makeRoom(incoming);}
+
+    int count(Predicate<ItemStack> filter) {
+        int n=0;
+        for (ItemStack s:inv.getNonEquipmentItems()) if(!s.isEmpty() && filter.test(s)) n+=s.getCount();
+        return n+(link==null?0:link.count(this,filter));
+    }
+    int count(Item item) { return count(s->s.is(item)); }
+    int count(TagKey<Item> tag) { return count(s->s.is(tag)); }
+    boolean has(Item item) { return count(item)>0; }
+    boolean has(TagKey<Item> tag) { return count(tag)>0; }
+    int find(Predicate<ItemStack> filter) {
+        for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isEmpty() && filter.test(inv.getItem(i))) return i;
+        return link==null?-1:link.withdraw(this,filter);
+    }
+
+    boolean equip(int slot) {
+        if (slot<0 || slot>=Inventory.INVENTORY_SIZE) return false;
+        if (Inventory.isHotbarSlot(slot)) inv.setSelectedSlot(slot);
+        else {
+            int sel=inv.getSelectedSlot();
+            ItemStack held=inv.getItem(sel);
+            inv.setItem(sel,inv.getItem(slot));
+            inv.setItem(slot,held);
+        }
+        return true;
+    }
+
+    boolean equip(Item item) {
+        int index=find(s->s.is(item));
+        if(index<0)return false;
+        // Vanilla checks the local player inventory for arrows.
+        if(item==Items.BOW && link!=null && link.includes(bot) && find(s->s.is(Items.ARROW))<0)return false;
+        return equip(index);
+    }
+
+    void wear(Item item, EquipmentSlot slot) {
+        if (!bot.getItemBySlot(slot).isEmpty()) return;
+        int i=find(s->s.is(item));
+        if (i>=0) bot.setItemSlot(slot,inv.removeItem(i,1));
+    }
+
+    void give(ItemStack stack) {
+        if(stack.isEmpty())return;
+        inv.add(stack);
+        if(!stack.isEmpty() && makeRoom(stack))inv.add(stack);
+        if(!stack.isEmpty())bot.drop(stack,false);
+        if(link!=null)link.dirty();
+    }
+
+    int remaining(Item item) {
+        int durability=0;
+        for(int i=0;i<Inventory.INVENTORY_SIZE;i++){
+            ItemStack s=inv.getItem(i);
+            if(s.is(item))durability+=Math.max(0,s.getMaxDamage()-s.getDamageValue());
+        }
+        return durability;
+    }
+    void tool(BlockState state) {
+        int best=-1; float speed=1;
+        for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
+            ItemStack s=inv.getItem(i);
+            if (s.isEmpty()) continue;
+            float v=s.getDestroySpeed(state);
+            if (state.requiresCorrectToolForDrops() && !s.isCorrectToolForDrops(state)) continue;
+            if(s.is(Items.IRON_PICKAXE) && s.getMaxDamage()-s.getDamageValue()<105 &&
+                    !state.is(net.minecraft.tags.BlockTags.DIAMOND_ORES))v=Math.min(v,2.8f);
+            if (v>speed) { best=i; speed=v; }
+        }
+        if(best>=0) equip(best);
+        else if(bot.getMainHandItem().isDamageableItem()) {
+            for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isDamageableItem()) {equip(i);break;}
+        }
+    }
+
+    void combatItem(boolean axe) {
+        if(axe)for(Item i:List.of(Items.NETHERITE_AXE,Items.DIAMOND_AXE,Items.IRON_AXE,Items.STONE_AXE,Items.COPPER_AXE,Items.WOODEN_AXE,Items.GOLDEN_AXE))
+            if(equip(i))return;
+        for (Item i:List.of(Items.NETHERITE_SWORD,Items.DIAMOND_SWORD,Items.IRON_SWORD,Items.DIAMOND_AXE,Items.NETHERITE_AXE,Items.STONE_SWORD,Items.COPPER_SWORD,
+                Items.IRON_AXE,Items.STONE_AXE,Items.WOODEN_SWORD,Items.STONE_PICKAXE,Items.WOODEN_PICKAXE))
+            if (equip(i)) return;
+    }
+
+    static boolean edible(ItemStack s) {
+        return s.has(DataComponents.FOOD) && !s.is(Items.ROTTEN_FLESH) && !s.is(Items.SPIDER_EYE)
+                && !s.is(Items.PUFFERFISH) && !s.is(Items.POISONOUS_POTATO) && !s.is(Items.SUSPICIOUS_STEW);
+    }
+
+    boolean eat() {
+        if (bot.isUsingItem()) return edible(bot.getUseItem());
+        int food=bot.getFoodData().getFoodLevel();
+        if (food>=20 || food>15 && bot.getHealth()>=18) return false;
+        float best=-1; int slot=-1;
+        for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
+            ItemStack s=inv.getItem(i);
+            if (!edible(s)) continue;
+            FoodProperties f=s.get(DataComponents.FOOD);
+            float v=f.saturation()+Math.min(20-food,f.nutrition());
+            if (s.is(Items.CHICKEN)) v=0.1f;
+            if(v>best) { best=v; slot=i; }
+        }
+        if(slot<0 && link!=null)slot=link.withdraw(this,Bag::edible);
+        if (!equip(slot)) return false;
+        bot.gameMode.useItem(bot,bot.level(),bot.getMainHandItem(),InteractionHand.MAIN_HAND);
+        return bot.isUsingItem();
+    }
+
+    /** Build a real crafting input before spending anything. Null cells are empty.
+     * Inputs can be items or tags. The caller checks workbench access for 3x3 recipes. */
+    boolean craft(int width, Object... cells) {
+        var take=new java.util.LinkedHashMap<SupplyLink.Source,Integer>();
+        List<ItemStack> grid=new ArrayList<>();
+        for (Object need:cells) {
+            if (need==null) { grid.add(ItemStack.EMPTY); continue; }
+            SupplyLink.Source source=null;
+            for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
+                ItemStack s=inv.getItem(i);
+                if(s.isEmpty() || !matches(s,need))continue;
+                var here=new SupplyLink.Source(inv,i);
+                if(s.getCount()>take.getOrDefault(here,0)){source=here;break;}
+            }
+            if(source==null && link!=null)source=link.match(this,s->matches(s,need),take);
+            if(source==null)return false;
+            grid.add(source.item().copyWithCount(1));take.merge(source,1,Integer::sum);
+        }
+        CraftingInput input=CraftingInput.of(width,cells.length/width,grid);
+        var recipe=bot.level().getServer().getRecipeManager().getRecipeFor(RecipeType.CRAFTING,input,bot.level());
+        if (recipe.isEmpty()) return false;
+        CraftingRecipe r=recipe.get().value();
+        ItemStack product=r.assemble(input,bot.level().registryAccess());
+        if(product.isEmpty()) return false;
+        var remainder=r.getRemainingItems(input);
+        // All ingredient checks and the vanilla recipe must succeed before
+        // spending the first item, including recipes split across backpacks.
+        int shared=0;
+        for(var part:take.entrySet()) {
+            var src=part.getKey();
+            src.take(part.getValue());
+            if(src.inventory()!=inv)shared+=part.getValue();
+        }
+        if(shared>0)link.consumed(this,shared);
+        give(product);
+        for (ItemStack s:remainder) if(!s.isEmpty()) give(s);
+        bot.swing(InteractionHand.MAIN_HAND,!(bot instanceof Avatar));
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean matches(ItemStack s, Object need) {
+        return need instanceof Item item ? s.is(item) : s.is((TagKey<Item>)need);
+    }
+
+    private ItemStack kit(Item item) {
+        ItemStack stack=new ItemStack(item);
+        CustomData.update(DataComponents.CUSTOM_DATA,stack,t->t.putBoolean("astraplay_kit",true));
+        return stack;
+    }
+    static boolean isPractice(ItemStack s) {
+        return s.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getBooleanOr("astraplay_kit",false);
+    }
+    void lightKit() {
+        if (!(bot instanceof Avatar fake) || !fake.practice) throw new IllegalStateException("Practice gear only");
+        bot.setItemSlot(EquipmentSlot.MAINHAND,kit(Items.WOODEN_SWORD));
+        bot.setItemSlot(EquipmentSlot.CHEST,kit(Items.LEATHER_CHESTPLATE));
+        bot.setItemSlot(EquipmentSlot.FEET,kit(Items.LEATHER_BOOTS));
+    }
+
+    void practiceKit() {
+        if (!(bot instanceof Avatar fake) || !fake.practice) throw new IllegalStateException("Practice gear only");
+        bot.setItemSlot(EquipmentSlot.MAINHAND,kit(Items.IRON_SWORD));
+        bot.setItemSlot(EquipmentSlot.OFFHAND,kit(Items.SHIELD));
+        bot.setItemSlot(EquipmentSlot.HEAD,kit(Items.IRON_HELMET));
+        bot.setItemSlot(EquipmentSlot.CHEST,kit(Items.IRON_CHESTPLATE));
+        bot.setItemSlot(EquipmentSlot.LEGS,kit(Items.IRON_LEGGINGS));
+        bot.setItemSlot(EquipmentSlot.FEET,kit(Items.IRON_BOOTS));
+        give(kit(Items.IRON_AXE));
+    }
+}

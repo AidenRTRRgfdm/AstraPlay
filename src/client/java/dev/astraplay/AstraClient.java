@@ -1,0 +1,744 @@
+package dev.astraplay;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import org.lwjgl.glfw.GLFW;
+import dev.astraplay.BotEdits.Stat;
+import static dev.astraplay.BotEdits.STATS;
+import static dev.astraplay.BotEdits.EFFECTS;
+
+public final class AstraClient implements ClientModInitializer {
+    private static KeyMapping key,stop;
+
+    @Override public void onInitializeClient() {
+        key=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.astraplay.panel",InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_J, KeyMapping.Category.MISC));
+        stop=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.astraplay.stop",InputConstants.Type.KEYSYM,
+                GLFW.GLFW_KEY_K,KeyMapping.Category.MISC));
+        net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.COMMAND.register(line->
+            AstraPlay.clientIntent(Minecraft.getInstance().getSingleplayerServer(),line));
+        ClientTickEvents.START_CLIENT_TICK.register(mc->{
+            while(stop.consumeClick()) {
+                if(AstraPlay.view().active()){Drive.takeBack();PlayerControls.release(mc);}
+            }
+            PlayerControls.update(mc);
+        });
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("astraplay","status"),(g,dt)->{
+            Minecraft mc=Minecraft.getInstance();
+            var v=AstraPlay.view();
+            if(!v.active() || !v.hud() || mc.options.hideGui || mc.screen!=null || !mc.hasSingleplayerServer())return;
+            String line1=v.mode()+(v.helpers().isEmpty() || !v.canTeam()?"":" +"+v.helpers().size())+"   "+v.stats()+(v.self()?"   ["+stop.getTranslatedKeyMessage().getString()+"] Stop":"");
+            String line2=v.activity()+"   /   "+v.control();
+            int max=Math.min(g.guiWidth()-30,265);
+            if(mc.font.width(line2)>max)line2=mc.font.plainSubstrByWidth(line2,max-9)+"...";
+            if(mc.font.width(line1)>max)line1=mc.font.plainSubstrByWidth(line1,max-9)+"...";
+            int width=Math.max(mc.font.width(line1),mc.font.width(line2))+18;
+            int x=7, y=7;
+            g.fill(x,y,x+width,y+30,0xd8101726);
+            g.fill(x,y,x+2,y+30,v.paused()?0xffffc565:0xff66e5d1);
+            g.drawString(mc.font,line1,x+9,y+5,0xffe1f7ff,false);
+            g.drawString(mc.font,line2,x+9,y+17,v.ai()?0xffd8bdff:0xff90dfd6,false);
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(mc->{
+            PlayerControls.afterTick(mc);
+            while(key.consumeClick()) {
+                if (mc.player==null || mc.screen!=null) continue;
+                if(AstraPlay.local(mc.getSingleplayerServer())) mc.setScreen(new Panel());
+                else mc.player.displayClientMessage(Component.literal("Open your own world or host with Essential to use AstraPlay."),true);
+            }
+        });
+    }
+
+    static final class Panel extends Screen {
+        private static final int WHITE=0xfff0f6ff, MUTED=0xffa9bad2, CYAN=0xff68e1d3,
+            LILAC=0xffcca6ff, CORAL=0xffff9282, BG=0xff111623;
+        private int x,y;
+        private boolean ai,self,enable,friends,hosted,log;
+        private int count,scroll;
+        private boolean edit,hunt,lethal,crew,runAll,crewChanged,plans,teamLog,allBots,packs,groups,adding;
+        private static final int MAX=AstraPlay.BOT_LIMIT,PER_PAGE=18;
+        private int page,botPage;
+        private java.util.List<AstraPlay.Group> games=java.util.List.of();
+        private int hunters=2;
+        private boolean links,skins;
+        private int firstSkin,awaitFirst,awaitCount;
+        private String awaiting;
+        private long deadline;
+        private java.util.UUID leaderBeforeLoad;
+        private SupplyLink.Mode selected=SupplyLink.Mode.OFF,pendingLink=SupplyLink.Mode.OFF,savedLink=SupplyLink.Mode.OFF;
+        private int tab,target,stat,level=1,duration=1;
+        private double value=0.1;
+        private static final String[] DURATIONS={"60","300","1800","infinite"};
+        private static final String[] TIMES={"1 min","5 min","30 min","Infinite"};
+        private java.util.List<String> entries=java.util.List.of();
+        private AstraPlay.View view;
+        private static final int W=300,H=228;
+
+        Panel() { super(Component.literal("AstraPlay")); }
+
+        @Override protected void init() {
+            x=(width-W)/2; y=(height-H)/2;
+            games=AstraPlay.groups();
+            if(games.isEmpty())groups=adding=false;
+            view=adding?AstraPlay.blank():AstraPlay.view();
+            var server=minecraft.getSingleplayerServer();
+            hosted=AstraPlay.sharedWorld(server);
+            enable=AstraPlay.needsPermission(server);
+            if(awaiting!=null){
+                add(12,192,135,25,"Start now","",null,CYAN,()->send(awaiting));
+                add(153,192,135,25,"Cancel","",null,WHITE,()->{awaiting=null;rebuildWidgets();});
+                return;
+            }
+            if(skins && !view.active() && !enable){skinPanel();return;}
+            skins=false;
+            if(groups && view.active()){
+                page=Math.clamp(page,0,Math.max(0,(games.size()-1)/4));
+                add(12,34,135,22,"New group","",null,CYAN,()->{
+                    groups=false;adding=true;pendingLink=SupplyLink.Mode.OFF;
+                    ai=self=friends=crew=runAll=hunt=lethal=false;count=0;hunters=2;
+                    rebuildWidgets();
+                });
+                add(153,34,135,22,"Stop all","",null,CORAL,()->send("stop all"));
+                for(int i=page*4;i<Math.min(page*4+4,games.size());i++) {
+                    var game=games.get(i);
+                    String label="G"+game.id()+"   "+game.label()+"   /   "+game.size()+" bots";
+                    add(12,67+(i%4)*31,276,28,label,game.paused()?"Paused":font.plainSubstrByWidth(game.status(),231),
+                        game.paused()?Items.CLOCK:Items.COMPASS,game.selected()?CYAN:WHITE,()->{
+                            if(!game.selected() && minecraft.player!=null)minecraft.player.connection.sendCommand("astra group "+game.id());
+                            groups=false;rebuildWidgets();
+                        }).chosen=game.selected();
+                }
+                if(page>0)add(12,197,61,21,"Prev","",null,CYAN,()->{page--;rebuildWidgets();});
+                if((page+1)*4<games.size())add(78,197,61,21,"Next","",null,CYAN,()->{page++;rebuildWidgets();});
+                add(153,197,135,21,"Back","",null,WHITE,()->{groups=false;rebuildWidgets();});
+                return;
+            }
+            if(links && !enable){linkPanel();return;}
+            links=false;
+            if(packs && view.active() && !view.bots().isEmpty()){
+                picker();return;
+            }
+            packs=false;
+            if(edit && !view.bots().isEmpty()){editor();return;}
+            edit=false;
+            if(crew && !enable) {
+                chooseCount(false);
+                if(!view.active())add(12,130,135,19,"Link packs","",null,CYAN,this::linkSettings);
+                add(12,105,135,21,"All Auto","",null,CYAN,()->{crewChanged=true;runAll=false;rebuildWidgets();}).chosen=crewChanged && !runAll;
+                add(153,105,135,21,"All speedrunners","",null,LILAC,()->{crewChanged=true;runAll=true;rebuildWidgets();}).chosen=crewChanged && runAll;
+                add(12,192,135,25,view.active()?"Apply team":"Done","",null,CYAN,()->{
+                    if(view.active())prepare("team "+count+(!crewChanged?"":runAll?" speedrunner":" auto"),
+                            view.creatorFirst(),count+(view.self()?0:1));
+                    else {crew=false;rebuildWidgets();}
+                });
+                add(153,192,135,25,"Back","",null,WHITE,()->{count=savedCount;runAll=savedRunAll;pendingLink=savedLink;crew=false;rebuildWidgets();});
+                return;
+            }
+            if(log) {
+                if(separateLog()){
+                    add(12,33,88,19,"Recent","",null,CYAN,()->showLog(false,false)).chosen=!teamLog && !plans;
+                    add(106,33,88,19,"Team status","",null,CYAN,()->showLog(true,false)).chosen=teamLog;
+                    add(200,33,88,19,"Astra plans","",null,LILAC,()->showLog(false,true)).chosen=plans;
+                } else {
+                    teamLog=false;
+                    add(153,33,135,19,plans?"Show all activity":"Astra plans","",null,LILAC,()->showLog(false,!plans));
+                }
+                entries=logEntries();
+                scroll=Math.clamp(scroll,0,lastPage());
+                if(scroll>0)add(12,197,58,21,teamLog?"Prev":"Newer","",null,CYAN,()->{scroll-=pageSize();rebuildWidgets();});
+                if(scroll+pageSize()<entries.size())add(77,197,58,21,teamLog?"Next":"Older","",null,CYAN,()->{scroll+=pageSize();rebuildWidgets();});
+                add(153,197,135,21,"Back","",null,WHITE,()->{log=false;rebuildWidgets();});
+                return;
+            }
+            if(hunt && !view.active() && !enable) {
+                chooseCount(true);
+                add(12,130,135,19,"Link packs","",null,CYAN,this::linkSettings);
+                add(12,105,135,21,"Knockout","",null,CYAN,()->{lethal=false;rebuildWidgets();}).chosen=!lethal;
+                add(153,105,135,21,"Survival death","",null,CORAL,()->{lethal=true;rebuildWidgets();}).chosen=lethal;
+                add(12,192,135,25,"Start hunt","",null,CYAN,
+                    ()->prepare((ai?"ai ":"")+"manhunt "+hunters+(lethal?" survival":"")+suffix(),CreatorSkins.selected,hunters));
+                add(153,192,135,25,"Back","",null,WHITE,()->{pendingLink=savedLink;hunt=false;rebuildWidgets();});
+                return;
+            }
+            if(enable) {
+                add(12,130,276,32,"Enable for this world","",null,CYAN,()->send("share on"));
+            } else if(friends && !view.active()) {
+                var list=minecraft.getConnection().getOnlinePlayers().stream()
+                        .filter(p->!p.getProfile().id().equals(minecraft.player.getUUID()) &&
+                            server.getPlayerList().getPlayer(p.getProfile().id())!=null)
+                        .sorted(java.util.Comparator.comparing(p->p.getProfile().name())).limit(8).toList();
+                int i=0;
+                for(var p:list) {
+                    String name=p.getProfile().name();
+                    add(12+(i%2)*141,61+(i/2)*26,135,23,name,"",null,LILAC,()->launch("spar "+name));
+                    i++;
+                }
+                add(12,191,276,22,"Back","",null,WHITE,()->{friends=false;rebuildWidgets();});
+                return;
+            } else if(!view.active()) {
+                add(12,33,135,20,"Separate bot","",null,CYAN,()->{self=false;rebuildWidgets();}).chosen=!self;
+                add(153,33,135,20,"Play as me","",null,CORAL,()->{self=true;rebuildWidgets();}).chosen=self;
+                add(12,56,135,20,"Local","",null,CYAN,()->{ai=false;rebuildWidgets();}).chosen=!ai;
+                add(153,56,135,20,"GPT-6.3 Astra","",null,LILAC,()->{ai=true;rebuildWidgets();}).chosen=ai;
+                add(12,91,135,31,"Speedrun","Gather and craft",Items.ENDER_EYE,CYAN,()->launch("run"));
+                add(153,91,135,31,self?"Duel bot":"Duel me",CreatorSkins.selected>=0?"Creator bot":self?"Fight RivalBot":"Fight Astra",Items.IRON_SWORD,CORAL,()->launch("duel"));
+                add(12,125,135,31,self?"Explore":"Bot match",self?"Roam and fight":"Watch a duel",self?Items.FILLED_MAP:Items.SHIELD,LILAC,()->launch(self?"explore":"match"));
+                add(153,125,135,31,self?"Guard":"Follow me",self?"Fight hostiles":"Stay and guard",Items.COMPASS,0xffffcf78,()->launch(self?"guard":"follow"));
+                add(12,160,23,18,"-","",null,count>0?CYAN:MUTED,()->{count=Math.max(0,count-1);rebuildWidgets();}).active=count>0;
+                add(124,160,23,18,"+","",null,count<MAX?CYAN:MUTED,()->{count=Math.min(MAX,count+1);rebuildWidgets();}).active=count<MAX;
+                add(38,160,83,18,(runAll?"Runners  ":"Helpers  ")+count,"",null,CYAN,this::team);
+                add(153,160,135,18,"Manhunt","",null,CORAL,()->{savedLink=pendingLink;pendingLink=SupplyLink.Mode.OFF;hunt=true;rebuildWidgets();});
+            } else {
+                add(12,95,135,23,view.paused()?"Resume":"Pause","",null,CYAN,()->send("pause"));
+                if(view.bots().isEmpty())add(153,95,135,23,"Toggle HUD","",null,LILAC,()->send("hud"));
+                else add(153,95,135,23,"Inventory","",null,CYAN,()->{
+                    if(view.bots().size()==1)send("inv "+view.bots().getFirst().name());
+                    else {packs=true;botPage=0;rebuildWidgets();}
+                });
+                add(12,122,135,23,"Activity","",null,LILAC,this::activity);
+                if(!view.bots().isEmpty())add(153,122,135,23,"Edit bots","",null,0xffffcf78,()->{edit=true;resetStat();rebuildWidgets();});
+                else add(153,122,135,23,"Details","",null,WHITE,()->send("status"));
+                if(view.canTeam()) {
+                    int n=view.helpers().size()+view.pending();
+                    add(12,174,135,18,"Team  "+n+"/"+MAX,"",null,CYAN,this::team);
+                    add(12,149,135,22,"Add bot","",null,n<MAX?CYAN:MUTED,()->prepare("add",view.creatorFirst(),n+(view.self()?1:2))).active=n<MAX;
+                    add(153,149,135,22,"Remove bot","",null,n>0?CORAL:MUTED,()->send("remove")).active=n>0;
+                }
+                if(view.canWatch())add(153,174,135,18,"Watch / leave","",null,CYAN,()->send("watch"));
+                else if(view.canTeam()){
+                    add(153,174,view.bots().isEmpty()?135:87,18,"Link packs","",null,CYAN,this::linkSettings).chosen=linked();
+                    if(!view.bots().isEmpty())add(245,174,43,18,"HUD","",null,LILAC,()->send("hud"));
+                } else if(!view.bots().isEmpty())add(198,174,90,18,"Toggle HUD","",null,LILAC,()->send("hud"));
+                if(view.mode().equals("Manhunt")){
+                    add(12,149,135,22,"Link packs","",null,CYAN,this::linkSettings).chosen=linked();
+                    add(153,149,135,22,"All packs","",null,LILAC,()->send("inv all"));
+                }
+            }
+            if(!enable && !view.active()) {
+                if(adding)add(12,197,97,21,"Groups","",null,CYAN,()->{adding=false;groups=true;rebuildWidgets();});
+                else if(hosted && self)add(12,197,97,21,"Duel a friend","",null,LILAC,()->{friends=true;rebuildWidgets();});
+                else if(hosted)add(12,197,97,21,"Disable sharing","",null,CORAL,()->send("share off"));
+                else add(12,197,97,21,"Activity","",null,LILAC,this::activity);
+                add(115,197,79,21,"Skins","",null,CYAN,()->{
+                    firstSkin=CreatorSkins.selected;skins=true;rebuildWidgets();
+                }).chosen=CreatorSkins.selected>=0;
+                add(200,197,88,21,adding?"Cancel":"Back to game","",null,WHITE,this::onClose);
+            } else if (view.active()) {
+                add(12,197,88,21,"Stop session","",null,CORAL,()->send("stop"));
+                add(106,197,88,21,"Groups","",null,CYAN,()->{groups=true;page=0;rebuildWidgets();});
+                add(200,197,88,21,"Back to game","",null,WHITE,this::onClose);
+            } else {
+                add(12,197,135,21,"Activity","",null,LILAC,this::activity);
+                add(153,197,135,21,"Back to game","",null,WHITE,this::onClose);
+            }
+        }
+        private void skinPanel(){
+            add(12,33,135,20,"Astra names","",null,CYAN,()->{
+                firstSkin=CreatorSkins.OFF;rebuildWidgets();
+            }).chosen=firstSkin<0;
+            add(153,33,135,20,"Creator skins","",null,CYAN,()->{
+                firstSkin=Math.max(0,firstSkin);rebuildWidgets();
+            }).chosen=firstSkin>=0;
+            for(int i=0;i<CreatorSkins.NAMES.size();i++){
+                int index=i;
+                add(12+(i%3)*94,72+(i/3)*20,88,18,CreatorSkins.NAMES.get(i),"",null,
+                    firstSkin==index?CYAN:WHITE,()->{firstSkin=index;rebuildWidgets();}).chosen=firstSkin==index;
+            }
+            add(12,195,135,23,"Done","",null,CYAN,()->{
+                CreatorSkins.selected=firstSkin;
+                if(firstSkin>=0){
+                    CreatorSkins.retryUnavailable();
+                    CreatorSkins.request(minecraft.getSingleplayerServer(),firstSkin,Math.max(1,count+(self?0:1)));
+                }
+                skins=false;rebuildWidgets();
+            });
+            add(153,195,135,23,"Back","",null,WHITE,()->{skins=false;rebuildWidgets();});
+        }
+        private boolean linked(){return view.sharingMode().equals("bots") || view.sharingMode().equals("all");}
+        private String suffix(){return pendingLink==SupplyLink.Mode.OFF?"":" "+pendingLink.verb;}
+        private void linkSettings(){
+            selected=pendingLink;
+            if(view.active())for(var m:SupplyLink.Mode.values())if(m.verb.equals(view.sharingMode()))selected=m;
+            links=true;rebuildWidgets();
+        }
+        private void linkPanel(){
+            int i=0;
+            for(var m:SupplyLink.Mode.values()) {
+                var button=add(12+(i++)*94,56,88,23,m.label,"",null,m==SupplyLink.Mode.ALL?0xffffcf78:CYAN,()->{selected=m;rebuildWidgets();});
+                button.chosen=m==selected;
+                button.active=m!=SupplyLink.Mode.ALL || !minecraft.player.isSpectator() && !minecraft.player.isCreative();
+            }
+            if(view.active() && !view.bots().isEmpty())
+                add(12,159,276,22,"All packs","",null,LILAC,()->send("inv all")).active=selected.verb.equals(view.sharingMode());
+            add(12,192,135,25,view.active()?"Apply":"Done","",null,CYAN,()->{
+                if(view.active())send("link "+selected.verb);
+                else {pendingLink=selected;links=false;rebuildWidgets();}
+            });
+            add(153,192,135,25,"Back","",null,WHITE,()->{links=false;rebuildWidgets();});
+        }
+        private void setCount(boolean hunting,int n) {
+            if(hunting)hunters=Math.clamp(n,1,MAX);
+            else count=Math.clamp(n,0,MAX);
+            rebuildWidgets();
+        }
+        private void chooseCount(boolean hunting) {
+            int[] presets=hunting?new int[]{1,2,3,4,5,10,25,50,75,MAX}:new int[]{0,1,2,3,5,10,25,50,75,MAX};
+            int value=hunting?hunters:count;
+            for(int i=0;i<presets.length;i++){
+                int n=presets[i];
+                add(12+i*28,52,24,21,""+n,"",null,CYAN,()->setCount(hunting,n)).chosen=n==value;
+            }
+            int min=hunting?1:0;
+            for(int step:new int[]{-10,-1,1,10}) {
+                int left=switch(step){case -10->12;case -1->64;case 1->188;default->240;};
+                boolean ok=step<0?value>min:value<MAX;
+                add(left,77,48,21,(step>0?"+":"")+step,"",null,ok?CYAN:MUTED,
+                    ()->setCount(hunting,value+step)).active=ok;
+            }
+        }
+        private void picker() {
+            var bots=view.bots();
+            int pages=(bots.size()+PER_PAGE-1)/PER_PAGE;
+            if(!edit && !view.sharingMode().isEmpty()){
+                add(12,31,88,18,"All packs","",null,LILAC,()->send("inv all"));
+                add(106,31,88,18,"Link packs","",null,CYAN,this::linkSettings).chosen=linked();
+            }
+            botPage=Math.clamp(botPage,0,pages-1);
+            for(int i=botPage*PER_PAGE;i<Math.min(bots.size(),(botPage+1)*PER_PAGE);i++) {
+                int slot=i,cell=i%PER_PAGE;
+                var bot=bots.get(slot);
+                String name=bot.name();
+                add(12+(cell%3)*94,52+(cell/3)*23,88,20,name,"",null,bot.number()==0?CYAN:WHITE,()->{
+                    if(edit){
+                        packs=false;target=slot;allBots=false;resetStat();rebuildWidgets();
+                    } else send("inv "+name);
+                }).chosen=edit && slot==target && !allBots;
+            }
+            if(pages>1) {
+                add(12,195,64,22,"Prev","",null,botPage>0?CYAN:MUTED,()->{botPage--;rebuildWidgets();}).active=botPage>0;
+                add(82,195,64,22,"Next","",null,botPage+1<pages?CYAN:MUTED,()->{botPage++;rebuildWidgets();}).active=botPage+1<pages;
+            }
+            add(153,195,135,22,"Back","",null,WHITE,()->{packs=false;rebuildWidgets();});
+        }
+        private void resetStat() {
+            Stat selected=STATS[stat];value=selected.base();
+            if(view.bots().isEmpty() || minecraft.level==null)return;
+            target=Math.floorMod(target,view.bots().size());
+            if(minecraft.level.getEntity(view.bots().get(target).id()) instanceof net.minecraft.world.entity.LivingEntity e) {
+                var data=e.getAttribute(selected.attr());if(data!=null)value=data.getBaseValue();
+            }
+            value=Math.round(value*1000.0)/1000.0;
+        }
+        private String formatted() {return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();}
+        private void changeTarget(int by) {
+            allBots=false;target=Math.floorMod(target+by,view.bots().size());
+            
+            resetStat();rebuildWidgets();
+        }
+        private void changeValue(int by) {
+            Stat s=STATS[stat];
+            value=Math.clamp(Math.round((value+by*s.step())*1000.0)/1000.0,s.min(),s.max());rebuildWidgets();
+        }
+        private boolean canEdit() {
+            if(minecraft.getConnection()==null)return false;
+            var root=minecraft.getConnection().getCommands().getRoot();
+            return root.getChild(tab==0?"effect":"attribute")!=null;
+        }
+        private void vanilla(String command) {
+            onClose();
+            if(minecraft.player!=null && AstraPlay.local(minecraft.getSingleplayerServer()))
+                minecraft.player.connection.sendCommand(command);
+        }
+        private void editor() {
+            target=Math.floorMod(target,view.bots().size());
+            var who=view.bots().get(target);
+            String id=who.id().toString();
+            var enabled=view.bots().size()>1;
+            add(12,33,46,19,"Prev","",null,enabled?MUTED:0xff56627a,()->changeTarget(-1)).active=enabled;
+            String pickerLabel=allBots?"All "+view.bots().size()+" bots":who.name()+(tab==2?"  •  "+who.armor()+" armor":"");
+            add(62,33,tab==2?176:106,19,pickerLabel,"",null,allBots?0xffffcf78:WHITE,()->{
+                packs=true;botPage=target/PER_PAGE;rebuildWidgets();
+            }).active=enabled;
+            if(tab!=2)add(172,33,66,19,"All bots","",null,0xffffcf78,()->{allBots=!allBots;rebuildWidgets();}).chosen=allBots;
+            add(242,33,46,19,"Next","",null,enabled?MUTED:0xff56627a,()->changeTarget(1)).active=enabled;
+            add(12,56,61,19,"Effects","",null,CYAN,()->{tab=0;rebuildWidgets();}).chosen=tab==0;
+            add(76,56,75,19,"Attributes","",null,LILAC,()->{tab=1;resetStat();rebuildWidgets();}).chosen=tab==1;
+            add(154,56,51,19,who.number()==0?"Gear":"Jobs","",null,0xffffcf78,()->{tab=2;allBots=false;rebuildWidgets();}).chosen=tab==2;
+            add(208,56,80,19,"Inventory","",null,CYAN,()->send("inv "+who.name()));
+            add(153,197,135,21,"Back","",null,WHITE,()->{edit=false;allBots=false;rebuildWidgets();});
+            if(tab==2) {
+                int yGear=who.number()==0?104:175;
+                int bw=who.runner()?88:135;
+                String[] modes=who.runner()?new String[]{"Auto","Full iron","Manual"}:new String[]{"Auto","Manual"};
+                for(int i=0;i<modes.length;i++){
+                    String mode=modes[i].equals("Full iron")?"full":modes[i].toLowerCase(java.util.Locale.ROOT);
+                    add(12+(bw+6)*i,yGear,bw,18,modes[i]+" gear","",null,CYAN,
+                        ()->send("armor "+mode+" "+who.name())).chosen=who.gear().equalsIgnoreCase(mode);
+                }
+                if(who.number()==0){
+                    if(view.canTeam() && !view.self() && view.bots().size()>1)
+                        add(12,197,135,21,"Remove leader","",null,CORAL,()->send("remove leader"));
+                    return;
+                }
+                add(153,79,65,18,"All Auto","",null,CYAN,()->send("role all auto"));
+                add(222,79,66,18,"All run","",null,LILAC,()->send("role all speedrunner"));
+                add(12,197,135,21,"Remove "+who.name(),"",null,CORAL,()->send("remove "+who.number()));
+                String[] jobs={"Auto","Wood","Miner","Food","Guard","Speedrunner"};
+                for(int i=0;i<jobs.length;i++) {
+                    String job=jobs[i];
+                    add(12+141*(i%2),101+(i/2)*24,135,20,job,"",null,CYAN,()->send("role "+who.number()+" "+job.toLowerCase(java.util.Locale.ROOT))).chosen=who.job().equals(job);
+                }
+                return;
+            }
+            if(!canEdit())return;
+            if(tab==0) {
+                add(12,79,27,19,"-","",null,CYAN,()->{level=Math.max(1,level-1);rebuildWidgets();});
+                add(120,79,27,19,"+","",null,CYAN,()->{level=Math.min(10,level+1);rebuildWidgets();});
+                add(153,79,135,19,"Time  "+TIMES[duration],"",null,WHITE,()->{duration=(duration+1)%4;rebuildWidgets();});
+                for(int i=0;i<EFFECTS.length;i++) {
+                    var e=EFFECTS[i];
+                    add(12+94*(i%3),102+(i/3)*23,88,20,e.name(),"",null,WHITE,()->{
+                        if(allBots)send("all effect "+e.id()+" "+(duration==3?"0":DURATIONS[duration])+" "+level);
+                        else vanilla("effect give "+id+" minecraft:"+e.id()+" "+DURATIONS[duration]+" "+(level-1));
+                    });
+                }
+                add(12,197,135,21,allBots?"Clear all effects":"Clear effects","",null,CORAL,()->{if(allBots)send("all effect clear");else vanilla("effect clear "+id);});
+            } else {
+                for(int i=0;i<STATS.length;i++) {
+                    int ix=i;
+                    add(12+94*(i%3),79+(i/3)*22,88,19,STATS[i].name(),"",null,ix==stat?LILAC:WHITE,()->{stat=ix;resetStat();rebuildWidgets();}).chosen=ix==stat;
+                }
+                add(12,148,31,20,"-","",null,CYAN,()->changeValue(-1));
+                add(257,148,31,20,"+","",null,CYAN,()->changeValue(1));
+                String command="attribute "+id+" minecraft:"+STATS[stat].id()+" base ";
+                add(12,172,276,20,allBots?"Apply to all bots":"Apply attribute","",null,CYAN,()->{if(allBots)send("all attribute "+STATS[stat].id()+" "+formatted());else vanilla(command+"set "+formatted());});
+                add(12,197,135,21,allBots?"Reset for all":"Reset attribute","",null,CORAL,()->{if(allBots)send("all attribute "+STATS[stat].id()+" reset");else vanilla(command+"reset");});
+            }
+        }
+        private boolean wideList(){return view.mode().equals("Manhunt") || view.helpers().size()>3;}
+        private int savedCount;
+        private boolean savedRunAll;
+        private void team(){
+            savedCount=count;savedRunAll=runAll;savedLink=pendingLink;crew=true;crewChanged=!view.active();
+            if(view.active()) {
+                count=view.helpers().size()+view.pending();
+                runAll=count>0 && view.bots().stream().filter(b->b.number()>0).allMatch(b->b.job().equals("Speedrunner"));
+                crewChanged=runAll || view.bots().stream().filter(b->b.number()>0).allMatch(b->b.job().equals("Auto"));
+            }
+            rebuildWidgets();
+        }
+        private int pageSize(){return plans || wideList()?7:Math.max(3,8-Math.max(1,view.helpers().size()));}
+        private int lastPage(){return Math.max(0,(entries.size()-1)/pageSize())*pageSize();}
+        private boolean separateLog(){return view.helpers().size()>10;}
+        private java.util.List<String> logEntries(){
+            if(plans)return AstraPlay.plans();
+            if(teamLog)return view.helpers();
+            if(separateLog() || !wideList())return AstraPlay.history();
+            var lines=new java.util.ArrayList<>(view.helpers());
+            lines.addAll(AstraPlay.history());
+            return java.util.List.copyOf(lines);
+        }
+        private void showLog(boolean team,boolean aiPlans){
+            log=true;teamLog=team;plans=aiPlans;scroll=0;rebuildWidgets();
+        }
+        private void activity(){showLog(false,false);}
+        private double wheel;
+        @Override public boolean mouseScrolled(double mx,double my,double dx,double dy){
+            if(links || !packs && !log || dy==0)return super.mouseScrolled(mx,my,dx,dy);
+            // Accumulate small trackpad deltas to avoid skipping several pages.
+            if(dy*wheel<0)wheel=0;
+            wheel+=dy;
+            if(Math.abs(wheel)<1)return true;
+            int step=wheel>0?-1:1;
+            wheel=0;
+            if(packs)botPage=Math.clamp(botPage+step,0,Math.max(0,(view.bots().size()-1)/PER_PAGE));
+            else scroll=Math.clamp(scroll+step*pageSize(),0,lastPage());
+            rebuildWidgets();return true;
+        }
+        
+        private Tile add(int px,int py,int w,int h,String text,String note,Item icon,int accent,Runnable onClick) {
+            return addRenderableWidget(new Tile(x+px,y+py,w,h,text,note,icon,accent,onClick));
+        }
+
+        private void launch(String mode) {
+            boolean cooperative=mode.equals("run") || mode.equals("follow") || mode.equals("guard") || mode.equals("explore");
+            int n=cooperative?count+(self?0:1):mode.equals("match")?2:mode.equals("duel")?1:0;
+            prepare((ai?"ai ":"")+(self?"me ":"")+mode+(cooperative && (count>0 || !suffix().isEmpty())?
+                    " "+count+(runAll?" speedrunner":"")+suffix():""),CreatorSkins.selected,n);
+        }
+        private void prepare(String verb,int first,int n){
+            if(first<0 || n==0){send(verb);return;}
+            int needed=Math.min(n,CreatorSkins.NAMES.size());
+            CreatorSkins.request(minecraft.getSingleplayerServer(),first,needed);
+            if(CreatorSkins.finished(first,needed)==needed){send(verb);return;}
+            awaiting=verb;awaitFirst=first;awaitCount=needed;
+            leaderBeforeLoad=view.active()?view.player():null;
+            deadline=System.nanoTime()+6_000_000_000L;
+            rebuildWidgets();
+        }
+        private void send(String verb) {
+            awaiting=null;
+            var server=minecraft.getSingleplayerServer();
+            onClose();
+            if(minecraft.player!=null && AstraPlay.local(server))
+                minecraft.player.connection.sendCommand("astra "+verb);
+        }
+
+        @Override public boolean keyPressed(KeyEvent e) {
+            if(stop.matches(e) && AstraPlay.view().active()){Drive.takeBack();onClose();return true;}
+            if(key.matches(e)) {onClose();return true;}
+            return super.keyPressed(e);
+        }
+        @Override public boolean isPauseScreen() {return false;}
+
+        // The world keeps ticking while this screen is open. Refresh status text
+        // without invalidating a pending click or overwriting an attribute edit.
+        @Override public void tick() {
+            super.tick();
+            if(minecraft==null || minecraft.player==null || !minecraft.player.isAlive() ||
+                !AstraPlay.local(minecraft.getSingleplayerServer())) {onClose();return;}
+            if(awaiting!=null){
+                if(AstraPlay.needsPermission(minecraft.getSingleplayerServer()) ||
+                        leaderBeforeLoad!=null && !leaderBeforeLoad.equals(AstraPlay.view().player())){
+                    awaiting=null;onClose();return;
+                }
+                if(System.nanoTime()>=deadline || CreatorSkins.finished(awaitFirst,awaitCount)==awaitCount)send(awaiting);
+                return;
+            }
+            var roster=AstraPlay.groups();
+            if(adding && !roster.isEmpty())return;
+            if(roster.isEmpty())groups=adding=false;
+            var next=AstraPlay.view();
+            boolean groupChange=roster.size()!=games.size();
+            if(!groupChange)for(int i=0;i<roster.size();i++){
+                var a=roster.get(i);var b=games.get(i);
+                if(a.id()!=b.id() || a.selected()!=b.selected()){groupChange=true;break;}
+            }
+            if(groups && !roster.equals(games))groupChange=true;
+            boolean changed=groupChange || next.active()!=view.active() || next.paused()!=view.paused() ||
+                next.canWatch()!=view.canWatch() || next.canTeam()!=view.canTeam() ||
+                next.bots().size()!=view.bots().size() || next.helpers().size()!=view.helpers().size() || next.pending()!=view.pending() ||
+                !view.mode().equals(next.mode()) || hosted!=AstraPlay.sharedWorld(minecraft.getSingleplayerServer()) ||
+                enable!=AstraPlay.needsPermission(minecraft.getSingleplayerServer());
+            if(!changed)for(int i=0;i<view.bots().size();i++)
+                if(!next.bots().get(i).id().equals(view.bots().get(i).id())){changed=true;break;}
+            if(changed) {
+                if(view.active() && !next.active()){crew=false;edit=false;hunt=false;friends=false;links=false;packs=false;pendingLink=SupplyLink.Mode.OFF;}
+                if(edit && target<view.bots().size()) {
+                    var id=view.bots().get(target).id();
+                    target=0;
+                    for(int i=0;i<next.bots().size();i++)if(next.bots().get(i).id().equals(id))target=i;
+                    view=next;
+                    resetStat();
+                }
+                rebuildWidgets();
+            } else {
+                view=next;
+                if(log && (scroll==0 || teamLog)){
+                    var recent=logEntries();
+                    boolean pages=(recent.size()>pageSize())!=(entries.size()>pageSize());
+                    entries=recent;
+                    if(pages)rebuildWidgets();
+                }
+            }
+        }
+
+        @Override public void renderBackground(GuiGraphics g,int mx,int my,float dt) {
+            g.fill(0,0,width,height,0x96070c17);
+        }
+        private void line(GuiGraphics g,String s,int dx,int dy,int color,int max) {
+            String text=font.width(s)>max ? font.plainSubstrByWidth(s,max-9)+"..." : s;
+            g.drawString(font,text,x+dx,y+dy,color,false);
+        }
+
+        @Override public void render(GuiGraphics g,int mx,int my,float dt) {
+            g.fill(x-2,y-2,x+W+2,y+H+3,0xb4070911);
+            g.fill(x-1,y-1,x+W+1,y+H+1,0xff3b4963);
+            g.fill(x,y,x+W,y+H,BG);
+            g.fill(x,y,x+W,y+29,0xff1a2438);
+            g.fill(x,y,x+W,y+2,CYAN);
+            g.fill(x+19,y+7,x+21,y+24,CYAN);
+            g.fill(x+12,y+14,x+28,y+16,CYAN);
+            g.fill(x+17,y+12,x+23,y+18,CYAN);
+            g.fill(x+19,y+14,x+21,y+16,WHITE);
+            g.fill(x+25,y+8,x+28,y+11,LILAC);
+            g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
+            String top=skins || awaiting!=null?"Bot skins":links?"Link packs":groups?"Groups":adding && !hunt && !crew?"New group":edit?"Edit bots":packs?"Inventory":log?"Activity":crew?"Team":view.active()?view.mode():hunt?"Manhunt":hosted?"Hosting":"Single-player";
+            if(games.size()>1 && !groups && !adding && view.active() && !edit && !packs && !crew && !log && !links){
+                for(var game:games)if(game.selected())top="G"+game.id()+" • "+top;
+            }
+            line(g,top,W-12-font.width(top),11,view.active()?CYAN:MUTED,120);
+            if(awaiting!=null){
+                int done=CreatorSkins.finished(awaitFirst,awaitCount);
+                line(g,"Loading Minecraft profiles",13,54,WHITE,274);
+                line(g,done+" / "+awaitCount+" checked",13,73,CYAN,274);
+                g.fill(x+13,y+91,x+287,y+95,0xff384963);
+                g.fill(x+13,y+91,x+13+274*done/awaitCount,y+95,CYAN);
+                line(g,"Missing skins use the default Minecraft look.",13,113,MUTED,274);
+                line(g,"Start now to skip the wait.",13,130,MUTED,274);
+            } else if(skins){
+                line(g,firstSkin<0?"Choose a first bot • Minecraft skins load online":
+                        "First bot • "+CreatorSkins.name(firstSkin,0)+"_Bot   /   Online skins",13,59,firstSkin<0?MUTED:CYAN,274);
+            } else if(links){
+                line(g,"Who shares supplies?",13,38,CYAN,274);
+                if(selected==SupplyLink.Mode.OFF){
+                    line(g,"Each bot keeps its own inventory.",13,91,WHITE,274);
+                    line(g,"You can still use All packs to move items.",13,106,MUTED,274);
+                } else {
+                    line(g,"Share food and ingredients across this group.",13,89,WHITE,274);
+                    line(g,"Tools, armor and offhands stay personal.",13,103,MUTED,274);
+                    if(selected==SupplyLink.Mode.ALL){
+                        line(g,hunt || view.mode().equals("Manhunt")?"Hunters may spend your backpack items.":"Bots may spend items in your backpack.",13,118,0xffffcf78,274);
+                        line(g,"Your hotbar stays private. Survival only.",13,132,0xffffcf78,274);
+                    } else line(g,"Bots share with each other. Your pack is private.",13,119,CYAN,274);
+                }
+                if(view.active())line(g,"Shared items used   "+view.sharedItems(),13,146,MUTED,274);
+                else line(g,"Switching off leaves items where they are.",13,162,MUTED,274);
+            } else if(groups){
+                if(games.size()<4)line(g,"Select a group to manage it. "+stop.getTranslatedKeyMessage().getString()+" stops all.",13,177,MUTED,274);
+            } else if(packs){
+                int pages=(view.bots().size()+PER_PAGE-1)/PER_PAGE;
+                if(edit || view.sharingMode().isEmpty())line(g,edit?"Choose a bot":minecraft.player.isSpectator()?"Inventory • view only":"Inventory • drag or shift-click",13,36,CYAN,205);
+                String pagesLabel="Page "+(botPage+1)+" / "+pages;
+                line(g,pagesLabel,W-13-font.width(pagesLabel),36,MUTED,78);
+            } else if(edit) {
+                var who=view.bots().get(target);
+                if(tab==2) {
+                    if(who.number()==0) {
+                        line(g,"Armor and offhand",13,86,WHITE,274);
+                        line(g,"Auto wears upgrades and keeps old pieces.",13,132,WHITE,274);
+                        if(who.runner())line(g,"Full iron crafts for every empty slot.",13,146,MUTED,274);
+                        line(g,"Manual leaves your selections in place.",13,160,MUTED,274);
+                    } else line(g,"Job for "+who.name(),13,85,WHITE,136);
+                } else if(!canEdit()) {
+                    line(g,"This world has cheats turned off.",13,92,WHITE,274);
+                    line(g,"Effects and attributes use vanilla commands.",13,109,MUTED,274);
+                    line(g,"You can still assign helper jobs.",13,126,CYAN,274);
+                } else if(tab==0) {
+                    String rank="Level "+level;line(g,rank,79-font.width(rank)/2,85,WHITE,76);
+                } else {
+                    String text=STATS[stat].name()+"   "+formatted();
+                    line(g,text,150-font.width(text)/2,154,WHITE,208);
+                }
+            } else if(crew && !enable) {
+                line(g,"Extra bots",13,37,CYAN,274);
+                String total=count+" / "+MAX;
+                line(g,total,150-font.width(total)/2,84,WHITE,68);
+                if(!view.active())line(g,pendingLink.label,157,135,CYAN,130);
+                else line(g,crewChanged?(runAll?"Each runner gathers gear and races to the End.":"Auto splits gathering, defense and running."):"Existing roles stay unless you choose a preset.",13,136,WHITE,274);
+                boolean driving=view.active()?view.self():self;
+                String sizeLabel=driving?count+(count==1?" helper":" helpers")+" • You lead":
+                    count==0?"1 bot • Leader only":(count+1)+" bots including the leader";
+                line(g,sizeLabel,13,154,MUTED,274);
+                line(g,count>10?"Spawns in batches. Large teams can cause lag.":"Runs use real items and change your world.",13,171,0xffffcc8c,275);
+            } else if(log) {
+                if(!separateLog())line(g,plans?"GPT-6.3 Astra":AstraPlay.learned()+" exchanges learned",13,38,LILAC,134);
+                int row=59;
+                if(plans){
+                    line(g,view.active() && view.ai()?view.control():"Temporary requests • newest first",13,row,CYAN,274);row+=12;
+                } else if(teamLog){
+                    line(g,(view.mode().equals("Manhunt")?"Hunters ":"Helpers ")+(scroll+1)+"–"+Math.min(scroll+pageSize(),entries.size())+" of "+entries.size(),13,row,CYAN,274);
+                    row+=12;
+                } else if(view.active() && view.canTeam() && !wideList() && !view.helpers().isEmpty()) {
+                    for(String member:view.helpers()) {line(g,member,13,row,CYAN,274);row+=12;}
+                } else {
+                    line(g,wideList() && !separateLog()?"Team and recent actions":"Newest first • Minecraft actions and strategies",13,row,MUTED,274);row+=12;
+                }
+                row+=5;
+                g.fill(x+12,y+row-3,x+288,y+row-2,0xff394a65);
+                if(entries.isEmpty())line(g,plans?"Choose GPT-6.3 Astra before starting.":"No activity in this world yet.",13,row+8,MUTED,274);
+                for(int i=scroll;i<Math.min(entries.size(),scroll+pageSize());i++) {
+                    line(g,entries.get(i),13,row+4,(i-scroll)%2==0?WHITE:MUTED,274);row+=14;
+                }
+            } else if(hunt && !view.active() && !enable) {
+                line(g,"Hunters     /     "+(ai?"GPT-6.3 Astra":"Local play"),13,37,CYAN,274);
+                String total=hunters+" / "+MAX;
+                line(g,total,150-font.width(total)/2,84,WHITE,68);
+                line(g,pendingLink.label,157,135,CYAN,130);
+                line(g,"Move 2 blocks or hit a hunter to start.",13,152,WHITE,274);
+                line(g,lethal?"Normal death rules apply.":"Lethal hunter hits leave you at 1 heart.",13,164,lethal?CORAL:CYAN,274);
+                line(g,hunters>10?"Spawns in batches. Large hunts can cause lag.":"Real world changes. Other damage can kill.",13,176,0xffffcc8c,274);
+            } else if(enable) {
+                line(g,"Play with friends",13,43,WHITE,275);
+                line(g,"You are hosting this world.",13,61,CYAN,275);
+                line(g,"Only you can start a bot or take over your",13,78,MUTED,275);
+                line(g,"own character. Friends must accept a duel.",13,91,MUTED,275);
+                line(g,"Use /astra share off to disable hosting mode.",13,109,MUTED,275);
+                line(g,"Runs change terrain and use real items.",13,168,0xffffcc8c,275);
+            } else if(friends && !view.active()) {
+                line(g,"Choose a friend in your world to invite.",13,35,WHITE,275);
+                line(g,"They have 30 seconds to accept. Real HP and gear.",13,47,MUTED,275);
+            } else if(!view.active()) {
+                line(g,ai?"Codex • 12 calls max per team, 1 per duel":CreatorSkins.selected>=0?"First bot • "+CreatorSkins.name(CreatorSkins.selected,0)+"_Bot":"Offline • No model requests",13,80,ai?LILAC:MUTED,275);
+                String stopKey=stop.getTranslatedKeyMessage().getString();
+                String reminder=self?"Your items and HP • "+stopKey+" or WASD to take back control":"Runs change terrain. Duels use real HP and gear.";
+                if(count>0)reminder=self?"Your items and HP • helpers skip duels • "+stopKey+" stops":"Helpers skip duels • runs change your world.";
+                if(pendingLink!=SupplyLink.Mode.OFF)reminder="Packs • "+pendingLink.label+"   /   "+stopKey+" stops all bots";
+                line(g,reminder,13,184,0xffffcc8c,276);
+            } else {
+                line(g,view.activity(),13,37,WHITE,274);
+                line(g,view.stats(),13,51,CYAN,274);
+                line(g,view.control(),13,65,view.ai()?LILAC:MUTED,274);
+                line(g,"XYZ  "+view.where(),13,79,MUTED,274);
+                String extra=view.paused()?"Actions paused. The world still runs.":view.canWatch()?"Watch uses spectator mode.":
+                    view.self()?stop.getTranslatedKeyMessage().getString()+" or WASD returns control to you.":view.stage().isBlank()?"Stop removes the bot from this world.":"Last milestone • "+view.stage();
+                if(view.canTeam() && !view.paused())extra=view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered • "+stop.getTranslatedKeyMessage().getString()+" stops";
+                if(!view.canTeam()){
+                if(view.mode().equals("Manhunt"))line(g,"Hunt • "+stop.getTranslatedKeyMessage().getString()+" stops",13,179,MUTED,160);
+                else if(view.canWatch())line(g,view.helpers().size()+" helpers",13,179,MUTED,130);
+                else if(!view.bots().isEmpty())line(g,view.canTeam()?view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered":"One-on-one • "+stop.getTranslatedKeyMessage().getString()+" stops",13,179,MUTED,182);
+                else line(g,extra,13,180,MUTED,274);
+                }
+            }
+            super.render(g,mx,my,dt);
+        }
+
+        private final class Tile extends Button {
+            private final String hint;
+            private final int tint;
+            private final ItemStack icon;
+            private boolean chosen;
+            Tile(int left,int top,int w,int h,String text,String note,Item item,int color,Runnable onClick) {
+                super(left,top,w,h,Component.literal(text),button->onClick.run(),DEFAULT_NARRATION);
+                hint=note;tint=color;icon=item==null?ItemStack.EMPTY:new ItemStack(item);
+            }
+            @Override protected void renderContents(GuiGraphics g,int mx,int my,float dt) {
+                int l=getX(),t=getY(),w=getWidth(),h=getHeight();
+                boolean hover=isHoveredOrFocused();
+                int edge=chosen?tint:hover?0xff9eafc6:0xff384963;
+                g.fill(l,t,l+w,t+h,edge);
+                g.fill(l+1,t+1,l+w-1,t+h-1,hover?0xff334460:chosen?0xff22354a:0xff202b40);
+                if(icon.isEmpty()) {
+                    int tw=Panel.this.font.width(getMessage());
+                    if(tw>w-6){
+                        float scale=(w-6f)/tw;
+                        g.pose().pushMatrix();
+                        g.pose().translate(l+w/2f,t+h/2f);
+                        g.pose().scale(scale,scale);
+                        g.drawCenteredString(Panel.this.font,getMessage(),0,-4,tint);
+                        g.pose().popMatrix();
+                    } else g.drawCenteredString(Panel.this.font,getMessage(),l+w/2,t+(h-8)/2,tint);
+                } else {
+                    g.fill(l,t,l+2,t+h,tint);
+                    g.renderItem(icon,l+9,t+(h-16)/2);
+                    g.drawString(Panel.this.font,getMessage(),l+31,t+6,WHITE,false);
+                    g.drawString(Panel.this.font,hint,l+31,t+18,MUTED,false);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-label="AstraPlay">
+  <rect width="128" height="128" fill="#008000"/>
+  <rect x="4" y="4" width="120" height="120" fill="white"/>
+  <g fill="#008000" fill-rule="evenodd">
+    <path d="M13 92 33 36H46L66 92H53L49 80H29L25 92ZM32 70H46L39 48Z"/>
+    <path d="M71 92V36H94Q115 36 115 54T94 73H83V92ZM83 46V63H94Q103 63 103 54T94 46Z"/>
+  </g>
+</svg>

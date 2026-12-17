@@ -1,0 +1,398 @@
+package dev.astraplay;
+
+import java.util.Locale;
+import java.util.UUID;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+final class Session implements AutoCloseable {
+    enum Mode {
+        RUN("Speedrun"), MANHUNT("Manhunt"), DUEL("Duel me"), MATCH("Bot match"), FOLLOW("Follow"), GUARD("Guard"), EXPLORE("Explore"), SPAR("Friend duel");
+        final String label;
+        Mode(String title) {label=title;}
+        boolean duel(){return this==DUEL || this==MATCH || this==SPAR;}
+    }
+
+    final int id;
+    final int creatorFirst;
+    CreatorSkins.Appearance appearance(String alias,int slot){
+        return CreatorSkins.appearance(alias,id,creatorFirst,slot);
+    }
+    final ServerPlayer owner;
+    String name(String local){return fullName(id,local);}
+    static String fullName(int group,String label){return group==1?label:"G"+group+"_"+label;}
+    boolean inControl(){return self || mode==Mode.DUEL || hunt!=null;}
+    java.util.List<ServerPlayer> actors(){
+        if(hunt!=null)return hunt.bots();
+        var all=new java.util.ArrayList<ServerPlayer>();
+        if(a instanceof Avatar && !a.isRemoved())all.add(a);
+        if(b!=null && !b.isRemoved())all.add(b);
+        if(team!=null)all.addAll(team.avatars());
+        return all;
+    }
+    boolean hasBot(ServerPlayer bot){return bot!=null && bot instanceof Avatar && actors().contains(bot);}
+    ServerPlayer named(String label) {
+        var bots=actors();
+        for(var bot:bots)if(bot.getPlainTextName().equalsIgnoreCase(label) ||
+                bot instanceof Avatar a && a.appearance.alias().equalsIgnoreCase(label))return bot;
+        if(creatorFirst!=CreatorSkins.OFF && !label.isBlank())for(var bot:bots)
+            if(bot instanceof Avatar a && a.appearance.creator().equalsIgnoreCase(label))return bot;
+        return null;
+    }
+    final Mode mode;
+    ServerPlayer a;
+    final ServerPlayer friend;
+    final Avatar b;
+    final boolean self;
+    private boolean inScreen,packing;
+    private int overrideUntil;
+    private Combat.Stance override;
+    private String order="";
+    Worker first;
+    final Worker second;
+    Runner runner;
+    final Manhunt hunt;
+    final Pilot pilot;
+    final Crew team;
+    final SupplyLink supplies;
+    private String lastBrain="";
+    private int ticks,gameTicks,announce,waiting,roundCountdown;
+    private boolean closed;
+    boolean paused,ko;
+    private boolean hud=true;
+    String result="";
+
+    private Session(int group,ServerPlayer owner, Mode mode,ServerPlayer a,Avatar b,ServerPlayer friend,boolean ai,int firstSkin) {
+        id=group;creatorFirst=firstSkin;
+        this.owner=owner;this.mode=mode;this.a=a;this.b=b;this.friend=friend;self=owner==a;
+        supplies=new SupplyLink(this);
+        first=new Worker(a);first.bag.link=supplies;
+        second=b==null?null:new Worker(b);
+        runner=mode==Mode.RUN || mode==Mode.MANHUNT?new Runner(first):null;
+        hunt=mode==Mode.MANHUNT?new Manhunt(this):null;
+        pilot=ai?new Pilot(mode.duel()):null;
+        team=mode.duel() || hunt!=null?null:new Crew(this);
+        if(mode.duel()) {
+            if(!self)first.bag.practiceKit();
+            roundCountdown=60;
+        }
+        if(b!=null) {
+            if(self && owner.getArmorValue()<6)second.bag.lightKit();
+            else second.bag.practiceKit();
+            second.combat.stance=Combat.Stance.FLANK;
+        }
+    }
+
+    static Session start(ServerPlayer p,Mode mode,boolean ai,boolean self,ServerPlayer guest) {
+        return start(1,p,mode,ai,self,guest);
+    }
+    static Session start(int group,ServerPlayer p,Mode mode,boolean ai,boolean self,ServerPlayer guest) {
+        if(!p.isAlive() || p.isRemoved())throw new IllegalArgumentException("Respawn before starting.");
+        boolean playerFights=mode==Mode.DUEL || mode==Mode.SPAR || mode==Mode.MANHUNT;
+        if(mode==Mode.MANHUNT && (p.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL || p.isPassenger() || p.isSleeping() || !p.onGround()))
+            throw new IllegalArgumentException("Stand on the ground in Survival to start Manhunt.");
+        if(self && (p.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL || p.isPassenger() || p.isSleeping()))
+            throw new IllegalArgumentException("Stand on foot in Survival to use Play as me.");
+        if(mode==Mode.DUEL && (p.isCreative() || p.isSpectator()))
+            throw new IllegalArgumentException("Use Survival to duel, or choose Bot match to watch.");
+        if((mode.duel() || mode==Mode.MANHUNT) && !p.level().isPvpAllowed())
+            throw new IllegalArgumentException("PvP is off in this world.");
+        if(playerFights && p.getHealth()<=4)throw new IllegalArgumentException("Heal before starting.");
+        if(mode==Mode.SPAR && (guest==null || guest==p || !self || !guest.isAlive() || guest.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL
+                || guest.getHealth()<=4 || p.level()!=guest.level() || guest.distanceToSqr(p)>32*32))
+            throw new IllegalArgumentException("Both players need to be nearby, alive and in Survival to spar.");
+        Vec3 forward=p.getLookAngle().multiply(1,0,1).normalize();
+        if(forward.horizontalDistanceSqr()<0.01)forward=new Vec3(0,0,1);
+        Vec3 side=new Vec3(forward.z,0,-forward.x);
+        Vec3 center=p.position().add(forward.scale(mode.duel()?5:3));
+        Vec3 start=self?p.position():site(p,mode==Mode.MATCH?center.add(side.scale(3)):center,null);
+        boolean rival=mode==Mode.MATCH || mode==Mode.DUEL && self;
+        Vec3 other=rival?site(p,self?center:center.subtract(side.scale(3)),start):null;
+        if(start==null || rival && other==null)
+            throw new IllegalArgumentException("Move to open, solid ground with a few clear blocks ahead.");
+        int skin=mode==Mode.SPAR?CreatorSkins.OFF:CreatorSkins.selected;
+        ServerPlayer a=self?p:new Avatar(p.level(),
+                CreatorSkins.appearance(fullName(group,"AstraBot"),group,skin,0),start,mode.duel());
+        Avatar b=rival?new Avatar(p.level(),
+                CreatorSkins.appearance(fullName(group,"RivalBot"),group,skin,self?0:1),other,true):null;
+        Session s=new Session(group,p,mode,a,b,guest,ai,skin);
+        try {
+            if(self)Drive.connect(p);
+            if(a instanceof Avatar bot)bot.join();
+            if(b!=null)b.join();
+            if(!self)Drive.look(a,b==null?p.getEyePosition():b.getEyePosition());
+            if(b!=null)b.look(a.getEyePosition());
+            return s;
+        } catch(RuntimeException e) {s.close();throw e;}
+    }
+
+    String label(){return self?"Me / "+(mode==Mode.DUEL?"Duel bot":mode.label):mode.label;}
+    ServerPlayer opponent(){return friend!=null?friend:b!=null?b:mode==Mode.DUEL || hunt!=null?owner:null;}
+    boolean duelPair(ServerPlayer one,ServerPlayer two) {
+        return mode.duel() && ((one==a && two==opponent()) || (two==a && one==opponent()));
+    }
+    void order(Runner.Goal goal) {
+        if(runner==null){message("Goals are available during speedruns.");return;}
+        runner.goal(goal,600);order=goal.name().toLowerCase(Locale.ROOT).replace('_',' ');
+        overrideUntil=a.tickCount+600;
+        message("Run goal • "+order);
+    }
+    void tactic(Combat.Stance value) {
+        override=value;overrideUntil=a.tickCount+600;
+        order=value.name().toLowerCase(Locale.ROOT);
+        message("Combat stance • "+order);
+    }
+
+    static Vec3 site(ServerPlayer p,Vec3 at,Vec3 avoid) {
+        ServerLevel world=p.level();
+        BlockPos origin=BlockPos.containing(at);
+        // A new Survival world can put the owner on a tall tree. Try the
+        // forest floor below the canopy, but never hop out of a cave.
+        boolean flying=p.isSpectator() || p.isCreative();
+        boolean canopy=world.getBlockState(p.blockPosition().below()).is(net.minecraft.tags.BlockTags.LEAVES);
+        Vec3 answer=null;
+        double best=Double.MAX_VALUE;
+        for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++) {
+            BlockPos c=origin.offset(x,0,z);
+            if(!world.isLoaded(c))continue;
+            for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4,1000}) {
+                BlockPos q;
+                if(dy==1000) {
+                    if(!flying && !canopy)continue;
+                    q=new BlockPos(c.getX(),world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,c.getX(),c.getZ()),c.getZ());
+                    if(!flying && (q.getY()>origin.getY() || q.getY()<origin.getY()-18))continue;
+                } else q=c.above(dy);
+                if(!Terrain.stand(world,q)||!world.getFluidState(q.below()).isEmpty() || !world.getFluidState(q).isEmpty()) continue;
+                Vec3 loc=Vec3.atBottomCenterOf(q);
+                if (loc.distanceToSqr(p.position())<3.6 || avoid!=null && loc.distanceToSqr(avoid)<16)continue;
+                if (!world.noCollision(new AABB(loc.x-0.31,loc.y,loc.z-0.31,loc.x+0.31,loc.y+1.81,loc.z+0.31))) continue;
+                double cost=loc.distanceToSqr(at);
+                if(cost<best) {answer=loc;best=cost;}
+                break;
+            }
+        }
+        return answer;
+    }
+
+    void message(String text) {
+        AstraPlay.note(text);
+        owner.sendSystemMessage(AstraPlay.prefix().append(Component.literal(text).withStyle(ChatFormatting.WHITE)));
+    }
+    String brain() {
+        String status=pilot==null?"Local":pilot.status();
+        return a.tickCount<overrideUntil?"Order • "+order+" / "+status:status;
+    }
+    String clock() {return String.format(Locale.ROOT,"%02d:%02d",gameTicks/1200,gameTicks/20%60);}
+    String activity() {
+        if(!result.isEmpty())return result;
+        if(packing)return "Editing inventory";
+        if(paused)return "Paused";
+        if(inScreen)return "Waiting for menu";
+        if(hunt!=null)return hunt.activity();
+        if(team!=null && team.pending()>0)return "Adding helpers • "+team.size()+" / "+(team.size()+team.pending());
+        if(mode.duel() && pilot!=null && pilot.waitingFirst() && waiting<700)return "Waiting for strategy";
+        if(roundCountdown>0)return "Starting in "+((roundCountdown+19)/20);
+        return first.action;
+    }
+    String stats() {
+        if(hunt!=null)return hunt.stats();
+        return clock()+" • "+(int)Math.ceil(a.getHealth())+" HP"+(b!=null?" vs "+(int)Math.ceil(b.getHealth())+" HP":
+                friend!=null?" vs "+(int)Math.ceil(friend.getHealth())+" HP":mode==Mode.DUEL?" • "+first.combat.hits+" hits":mode==Mode.RUN?" • "+first.hands.mined+" blocks":"");
+    }
+
+    private Gear gear(ServerPlayer actor) {
+        if(hunt!=null)return hunt.gear(actor);
+        if(actor==a)return first.gear;
+        if(b!=null && b==actor)return second.gear;
+        return team==null?null:team.gear(actor);
+    }
+    void armor(Gear.Mode mode,ServerPlayer actor) {
+        Gear gear=gear(actor);
+        if(gear==null || actor!=a && !hasBot(actor) || mode==Gear.Mode.FULL && !(actor==a && runner!=null || team!=null && team.runner(actor))) {
+            message("Full gear is for the speedrunner.");return;
+        }
+        gear.mode=mode;
+        message((actor==owner?"You":actor.getPlainTextName())+" • Armor "+mode.name().toLowerCase(Locale.ROOT));
+    }
+    private AstraPlay.BotTarget target(ServerPlayer p,int n) {
+        return new AstraPlay.BotTarget(p.getPlainTextName(),p.getUUID(),n,p.getArmorValue(),gear(p).mode.name(),p==a && runner!=null || team!=null && team.runner(p),team==null?"":team.job(p));
+    }
+    private java.util.List<AstraPlay.BotTarget> targets() {
+        var list=new java.util.ArrayList<AstraPlay.BotTarget>();
+        if(hunt!=null)return hunt.bots().stream().map(p->target(p,0)).toList();
+        if(!self)list.add(target(a,0));
+        if(b!=null)list.add(target(b,0));
+        if(team!=null)for(var p:team.avatars()) {
+            list.add(target(p,team.slot(p)));
+        }
+        return java.util.List.copyOf(list);
+    }
+    AstraPlay.View view() {
+        return new AstraPlay.View(true,label(),activity(),stats(),brain(),a.getUUID(),paused,
+                !self && owner.isSpectator(),pilot!=null,hud,a.blockPosition().toShortString(),runner==null?"":runner.milestone,self,
+                team!=null,hunt!=null?hunt.lines():team==null?java.util.List.of():team.lines(),team==null?0:team.delivered(),team==null?0:team.pending(),mode.duel()?"":supplies.mode().verb,supplies.spent(),targets(),creatorFirst);
+    }
+
+    void pause() {
+        paused=!paused;
+        if(paused){rest();if(self)Drive.publish(false);}
+        message(paused?"Actions paused. The world is still running.":"Resumed.");
+    }
+
+    void hud() {
+        hud=!hud;
+        message(hud?"HUD on.":"HUD hidden.");
+    }
+
+    void watch() {
+        if(self || !owner.isSpectator()) {message("Spectator mode is required for a moving camera. You can also watch from nearby.");return;}
+        if(owner.getCamera()==a)owner.setCamera(owner);
+        else owner.setCamera(a);
+    }
+
+    void preparePack() {rest();if(self)Drive.publish(false);}
+    void afterPack() {
+        supplies.dirty();packing=false;
+        first.reset();
+        if(hunt!=null)hunt.reset();
+        if(team!=null)team.afterPack();
+    }
+
+    private void rest() {
+        first.hands.stop();
+        Drive.idle(a);a.stopUsingItem();
+        if(self){a.setSprinting(false);a.setShiftKeyDown(false);}
+        if(b!=null){b.idle();b.stopUsingItem();}
+        if(hunt!=null)hunt.idle();
+        if(team!=null)team.idle();
+    }
+
+    void changeLead(Worker worker,Runner route) {
+        a=worker.bot;first=worker;runner=route;
+        first.bag.link=supplies;supplies.dirty();
+        announce=route==null?0:route.best;
+        overrideUntil=0;override=null;order="";
+    }
+    private boolean ended() {
+        if(hunt!=null){result=hunt.outcome();return !result.isEmpty();}
+        if(!owner.isAlive() || owner.isRemoved()) {result="Player left the world";return true;}
+        if(self && (owner.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL || owner.isPassenger() || owner.isSleeping())) {result="Handed control back";return true;}
+        if(friend!=null && (!friend.isAlive() || friend.isRemoved() || friend.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL ||
+                friend.level()!=owner.level() || friend.distanceToSqr(owner)>48*48)) {result="Friend duel ended";return true;}
+        if((mode==Mode.DUEL || friend!=null) && (ko || owner.getHealth()<=4 || friend!=null && friend.getHealth()<=4)) {
+            result=friend!=null?(owner.getHealth()<=4?"Challenger won":"Host won"):self?"Rival won the duel":"Astra won the duel";return true;
+        }
+        if((!a.isAlive() || a.isRemoved()) && (team==null || !team.succeed(false))) {
+            result=switch(mode) {
+                case DUEL -> "You won the duel";
+                case MATCH -> "Rival won the match";
+                default -> "Astra fell";
+            };
+            return true;
+        }
+        if (b!=null && (!b.isAlive() || b.isRemoved())) {result=self?"You won the duel":"Astra won the match";return true;}
+        if (mode==Mode.DUEL && (owner.isSpectator() || owner.isCreative())) {result="Duel ended";return true;}
+        if (mode!=Mode.RUN && mode!=Mode.MATCH && (a.level()!=owner.level() || a.distanceToSqr(owner)>128*128) ||
+                b!=null && (b.level()!=a.level() || b.distanceToSqr(a)>72*72)) {result="Too far away";return true;}
+        if(mode.duel() && gameTicks>2400) {result="Time up • draw";return true;}
+        if(team!=null && !team.victory().isEmpty()){result=team.victory();return true;}
+        if(runner!=null && runner.trip.finished) {result="Dragon defeated";return true;}
+        return false;
+    }
+
+    boolean tick() {
+        ++ticks;
+        if(ended())return false;
+        packing=owner.containerMenu instanceof PackWindow pack && pack.belongs(this) && !owner.isSpectator();
+        boolean open=packing || self && Drive.suspended();
+        if(open && !inScreen && !paused)rest();
+        inScreen=open;
+        if(paused || open) {
+            if(!self)Drive.idle(a);
+            if(b!=null)b.idle();
+            if(self)Drive.publish(false);
+            return true;
+        }
+        if(hunt!=null && !hunt.ready())return true;
+        if(self)Drive.idle(a);
+        LivingEntity opponent=opponent();
+        if(override!=null && a.tickCount>=overrideUntil){override=null;first.combat.stance=Combat.Stance.BALANCED;}
+        if(pilot!=null && a.isAlive() && a.tickCount>=overrideUntil)pilot.tick(mode.name(),first,runner,opponent!=null && a.level()==opponent.level()?opponent:null);
+        if(pilot!=null && !pilot.status().equals(lastBrain)) {
+            lastBrain=pilot.status();
+            if(lastBrain.startsWith("Local"))message("Astra unavailable • "+lastBrain+" • using local play");
+            else if(!lastBrain.contains("thinking"))message("Strategy • "+lastBrain);
+        }
+        if(override!=null)first.combat.stance=override;
+        if(hunt!=null) {
+            gameTicks++;hunt.tick();
+            if(runner.best>announce) {announce=runner.best;message(clock()+"  Hunters • "+runner.milestone);}
+            return !ended();
+        }
+        if(mode.duel() && pilot!=null && pilot.waitingFirst() && waiting++<700) {
+            Drive.idle(a);if(b!=null)b.idle();
+        } else if(roundCountdown>0) {
+            Drive.idle(a);Drive.look(a,opponent.getEyePosition());
+            if(b!=null){b.idle();b.look(a.getEyePosition());}
+            roundCountdown--;
+        } else {
+            gameTicks++;
+            if(mode.duel()) {
+                first.begin();first.combat.fight(opponent);first.action=first.combat.action;
+                if (second!=null && b.isAlive()) {second.begin();second.combat.fight(a);}
+            } else if(mode==Mode.RUN) {
+                runner.tick();
+                if(runner.best>announce) {announce=runner.best;message(clock()+"  "+runner.milestone);}
+            } else follow();
+        }
+        if(team!=null)team.tick();
+        if(self)Drive.publish(true);
+        return !ended();
+    }
+
+    private void follow() {
+        first.begin();
+        Mob target=owner.level().getEntitiesOfClass(Mob.class,owner.getBoundingBox().inflate(10),
+            m->m.isAlive() && m instanceof Enemy && (m.getTarget()==owner || m.getTarget()==a) && a.hasLineOfSight(m))
+                .stream().min(java.util.Comparator.comparingDouble(m->a.distanceToSqr(m))).orElse(null);
+        if(target!=null) {first.combat.fight(target);first.action="Guarding";return;}
+        first.combat.release();
+        if(first.gear.nearby())return;
+        if(first.bag.eat()) {first.action="Eating";return;}
+        if(self) {
+            if(mode==Mode.EXPLORE) {first.action="Exploring";first.explore();}
+            else first.action="Watching for hostile mobs";
+            return;
+        }
+        if(first.recovery.check(null,false))return;
+        if(a.distanceToSqr(owner)>8) {first.action="Following";first.nav.go(owner.blockPosition(),2);}
+        else {Drive.look(a,owner.getEyePosition());first.action="Standing by";}
+    }
+
+    @Override public void close() {
+        if(closed)return;
+        closed=true;
+        if(owner.containerMenu instanceof PackWindow pack && pack.belongs(this) && !owner.isRemoved())owner.closeContainer();
+        if(pilot!=null)pilot.close();
+        Lessons.save();
+        if(self)Drive.disconnect();
+        if(hunt!=null)hunt.close();
+        if(team!=null)team.close();
+        if(!self && (owner.getCamera()==a || b!=null && owner.getCamera()==b))owner.setCamera(owner);
+        first.hands.stop();
+        if(self && !owner.isRemoved() && !paused) {
+            owner.stopUsingItem();owner.setShiftKeyDown(false);owner.setSprinting(false);
+        }
+        try {if(a instanceof Avatar bot)bot.retire();} finally {if(b!=null)b.retire();}
+    }
+}

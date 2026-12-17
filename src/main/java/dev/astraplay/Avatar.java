@@ -1,0 +1,178 @@
+package dev.astraplay;
+
+import io.netty.channel.ChannelFutureListener;
+import java.util.List;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+
+/** A server-simulated player. No real account, login, remote socket or client input. */
+final class Avatar extends ServerPlayer {
+    final boolean practice;
+    final CreatorSkins.Appearance appearance;
+
+    @Override public net.minecraft.network.chat.Component getTabListDisplayName() {
+        return appearance==null || appearance.creator().isEmpty()?super.getTabListDisplayName():
+                net.minecraft.network.chat.Component.literal("[BOT] "+appearance.creator());
+    }
+    boolean helper;
+    private static final TicketType LOCAL = new TicketType(48L, TicketType.FLAG_LOADING |
+            TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE | TicketType.FLAG_CAN_EXPIRE_IF_UNLOADED);
+    static void loadCamp(ServerLevel world,net.minecraft.core.BlockPos camp) {
+        world.getChunkSource().addTicketWithRadius(LOCAL,new net.minecraft.world.level.ChunkPos(camp),3);
+    }
+    private long lastChunk=Long.MIN_VALUE;
+    private ServerLevel lastLevel;
+    // Retain normal monster spawning in the Nether for the main runner.
+    boolean limited(){return practice || helper || level().dimension()!=Level.NETHER;}
+    @Override public int requestedViewDistance(){return 2;}
+    // No locator UI exists on a synthetic connection. Keep bots out of the vanilla
+    // waypoint graph, including during rapid movement and group replacement.
+    @Override public boolean isTransmittingWaypoint(){return false;}
+    @Override public boolean isReceivingWaypoints(){return false;}
+    private void keepNear() {
+        if(!limited())return;
+        long chunk=chunkPosition().toLong();
+        if(chunk!=lastChunk || lastLevel!=level() || tickCount%18==0) {
+            lastChunk=chunk;lastLevel=level();
+            level().getChunkSource().addTicketWithRadius(LOCAL,chunkPosition(),helper || practice?3:5);
+        }
+    }
+    private boolean retired;
+    // Record only items this avatar actually dropped on death or dismissal.
+    // Its successor has to reach them before they burn or another player takes them.
+    final java.util.Set<Integer> leftBehind=new java.util.HashSet<>();
+    @Override public net.minecraft.world.entity.item.ItemEntity drop(net.minecraft.world.item.ItemStack item,
+            boolean scatter, boolean trace) {
+        var drop=super.drop(item,scatter,trace);
+        if(drop!=null && !practice && (retired || !isAlive()))leftBehind.add(drop.getId());
+        return drop;
+    }
+    java.util.function.Consumer<net.minecraft.world.entity.item.ItemEntity> onCollect;
+    @Override public void onItemPickup(net.minecraft.world.entity.item.ItemEntity item) {
+        super.onItemPickup(item);
+        if(helper && onCollect!=null)onCollect.accept(item);
+    }
+    private Vec3 knockback;
+
+    Avatar(ServerLevel world, String label, Vec3 location, boolean practice) {
+        this(world,CreatorSkins.appearance(label,1,CreatorSkins.OFF,0),location,practice);
+    }
+    Avatar(ServerLevel world, CreatorSkins.Appearance look, Vec3 location, boolean practice) {
+        super(world.getServer(),world,look.profile(),ClientInformation.createDefault());
+        this.appearance=look;
+        this.practice = practice;
+        addTag("astraplay");
+        new ServerGamePacketListenerImpl(world.getServer(), new net.minecraft.network.Connection(PacketFlow.SERVERBOUND), this,
+                CommonListenerCookie.createInitial(getGameProfile(), false)) {
+            @Override public void send(Packet<?> packet, ChannelFutureListener listener) {
+                // Vanilla hands player knockback to the client and then rolls its own copy back.
+                if (packet instanceof ClientboundSetEntityMotionPacket p && p.getId() == Avatar.this.getId())
+                    knockback = p.getMovement();
+            }
+            @Override public boolean hasClientLoaded() { return true; }
+        };
+        getAttribute(Attributes.WAYPOINT_RECEIVE_RANGE).setBaseValue(0);
+        getAttribute(Attributes.WAYPOINT_TRANSMIT_RANGE).setBaseValue(0);
+        snapTo(location, 0, 0);
+        gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        setHealth(getMaxHealth());
+        setSpeed(0.1f);
+        setDeltaMovement(Vec3.ZERO);
+    }
+
+    void join() {
+        ServerLevel w = level();
+        if (w.getEntity(getUUID()) != null || w.getServer().getPlayerList().getPlayer(getUUID()) != null)
+            throw new IllegalStateException("Player ID already present");
+        w.getServer().getPlayerList().broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(this)));
+        keepNear();
+        w.addNewPlayer(this);
+        initInventoryMenu();
+    }
+
+    void retire() {
+        if (retired) return;
+        retired = true;onCollect=null;
+        stopUsingItem();
+        stopRiding();
+        if (practice) {
+            for(int i=0;i<getInventory().getContainerSize();i++)
+                if (Bag.isPractice(getInventory().getItem(i))) getInventory().removeItemNoUpdate(i);
+        }
+        if (!isRemoved()) getInventory().dropAll();
+        if (!isRemoved()) level().removePlayerImmediately(this, Entity.RemovalReason.DISCARDED);
+        level().getServer().getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(getUUID())));
+        getTextFilter().leave();
+    }
+
+    @Override public boolean isClientAuthoritative() { return false; }
+    @Override public void tick() {
+        if (knockback != null) {
+            setDeltaMovement(knockback);
+            knockback = null;
+        }
+        super.tick();
+        Vec3 start = position();
+        ServerLevel before = level();
+        doTick();
+        if (isRemoved()) return;
+        if (isChangingDimension()) hasChangedDimension();
+        Vec3 move = before == level() ? position().subtract(start) : Vec3.ZERO;
+        setKnownMovement(move);
+        if (move.lengthSqr() < 16) checkMovementStatistics(move.x, move.y, move.z);
+        keepNear();
+        // move() traverses the entire tracking list. The chunk map only needs a refresh
+        // on a section crossing, on arrival, and occasionally for tracking changes.
+        if (tickCount<2 || before!=level() || !SectionPos.of(this).equals(getLastSectionPos()) || tickCount%24==getId()%24)
+            level().getChunkSource().move(this);
+        connection.resetPosition();
+    }
+
+    @Override protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
+        if (!practice) super.dropAllDeathLoot(level, source);
+    }
+
+    void idle() {
+        xxa = zza = 0;
+        setJumping(isInWater() || isInLava());
+        setSprinting(false);
+        setShiftKeyDown(false);
+    }
+
+    void look(Vec3 target) {
+        Vec3 delta = target.subtract(getEyePosition());
+        if (delta.horizontalDistanceSqr() > 1e-6) {
+            float yaw = (float)Math.toDegrees(Math.atan2(-delta.x, delta.z));
+            setYRot(yaw);
+            setYHeadRot(yaw);
+        }
+        setXRot((float)-Math.toDegrees(Math.atan2(delta.y, delta.horizontalDistance())));
+    }
+
+    void steer(Vec3 direction, double power, boolean sprint, boolean jump) {
+        double length = direction.horizontalDistance();
+        if (length < 0.0001) return;
+        double yaw = Math.toRadians(getYRot());
+        double scale = power / length;
+        xxa = (float)((direction.x * Math.cos(yaw) + direction.z * Math.sin(yaw)) * scale);
+        zza = (float)((direction.z * Math.cos(yaw) - direction.x * Math.sin(yaw)) * scale);
+        setSprinting(sprint && zza > 0.72 && getFoodData().getFoodLevel() > 6 && !isUsingItem());
+        setJumping(jump || isInWater() || isInLava());
+    }
+}
