@@ -69,6 +69,6 @@ The mod is in `build/libs/`. Platform checks cover executable discovery, bot ide
 
 ## Credits
 
-AstraPlay by AnRRgm, built with coding assistance from OpenAI Codex (GPT-6). The AP logo uses two vector paths and a border. No image generator was used. Built with Fabric Loader, Fabric API, Fabric Loom and Mojang mappings. Minecraft and associated assets belong to their respective owners. This independent mod has no affiliation with Mojang, Microsoft, OpenAI or the listed creators.
+AstraPlay by AnRRgm. The AP logo uses two vector paths and a border. No image generator was used. Built with Fabric Loader, Fabric API, Fabric Loom and Mojang mappings. Minecraft and associated assets belong to their respective owners. This independent mod has no affiliation with Mojang, Microsoft, OpenAI or the listed creators.
 
 The JAR is available for play. No separate open-source license has been granted for the code or artwork.
