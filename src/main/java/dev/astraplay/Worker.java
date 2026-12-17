@@ -40,7 +40,14 @@ final class Worker {
     boolean collecting(int id){
         return pickupId==id && bot.tickCount<pickupUntil && bot.isAlive() && !bot.isRemoved();
     }
-    boolean busyAt(BlockPos p) {return p.equals(hands.digging) || bot.tickCount-workTick<10 && p.equals(target);}
+    boolean busyAt(BlockPos p) {
+        if(p.equals(hands.digging))return true;
+        if(target==null || bot.tickCount-workTick>=10)return false;
+        // A log column is one task. Chopping different heights on the same
+        // tree sends two workers (and two pickup routes) to one square.
+        return p.equals(target) || job==Find.LOG && p.getX()==target.getX() && p.getZ()==target.getZ()
+                && Math.abs(p.getY()-target.getY())<=5 && bot.level().getBlockState(p).is(net.minecraft.tags.BlockTags.LOGS);
+    }
     BlockPos miningObsidian(){return job==Find.OBSIDIAN && bot.tickCount-workTick<16?target:null;}
     void join(Crew team){survey.team=team;}
     private ServerLevel world;
@@ -104,12 +111,14 @@ final class Worker {
     }
 
     boolean canCollect(int id){return skipped.getOrDefault(id,0)<=bot.tickCount;}
-    boolean collect(Predicate<ItemStack> filter, int range) {
+    boolean collect(Predicate<ItemStack> filter, int range) {return collect(filter,range,false);}
+    boolean collect(Predicate<ItemStack> filter, int range,boolean leftover) {
         if (pickupId>=0 && bot.tickCount-pickupStart>110) {
             skipped.put(pickupId,bot.tickCount+440);pickupId=-1;nav.reset();
         }
         var drop=world.getEntitiesOfClass(ItemEntity.class,bot.getBoundingBox().inflate(range),
                 e->e.isAlive() && !PackSpace.left(e) && filter.test(e.getItem()) && canCollect(e.getId())
+                        && (!leftover || e.tickCount>=30 && Math.abs(e.getY()-bot.getY())<1.2 && bot.hasLineOfSight(e))
                         && (survey.team==null || survey.team.available(this,e.getId()))
                         && !e.isInLava() && e.getY()<bot.getY()+4.8 && e.getY()>bot.getY()-5.1)
                 .stream().min(Comparator.comparingDouble(e->e.getId()==pickupId?-1.0:bot.distanceToSqr(e))).orElse(null);
@@ -322,6 +331,11 @@ final class Worker {
             int radius=switch(f){case LOG,DIAMOND,OBSIDIAN->48;case STONE->10;default->32;};
             int height=switch(f){case STONE->12;case IRON->32;case DIAMOND->70;case OBSIDIAN->48;default->17;};
             target=survey.seek(f,radius,height);
+            // A survey can span multiple ticks. Another worker may already
+            // have taken its best candidate by the time this search finishes.
+            if(target!=null && survey.team!=null && survey.team.taken(bot,target)){
+                target=null;survey.clear();action="Finding another "+f.label+" source";return;
+            }
             if(target!=null)lockTarget(target);
             else if(survey.done) {nextSearch=now+42;survey.clear();}
         }
