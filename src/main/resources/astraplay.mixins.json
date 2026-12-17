@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.astraplay.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["CompactBots","BotNames","LeaveClutter"],
+  "injectors": {"defaultRequire": 1}
+}

@@ -1,0 +1,114 @@
+# AstraPlay 1.4.2
+
+Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
+
+## Start here
+
+1. If AstraPlay is running, press **K**, save your world and quit Minecraft.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.2.jar**. Only one copy of AstraPlay should be enabled.
+3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K** to stop all groups.
+
+The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
+
+## Bot names and skins
+
+Before a game, open **J → Skins → Creator skins**, choose the first name and click **Done**. You can pick a different first bot under **Groups → New group → Skins**. Existing groups keep their selection. Choose **Astra names** to restore the original names. The setting resets when the world closes.
+
+The roster starts with DrDonut, Jettism, 0328k, Dream, Farex, Pastagamer08 and WiZoX. The other names are ClownPierce, Technoblade, Sapnap, TommyInnit, Purpled, ParrotX2, MinuteTech, rekrap2, Wemmbu, Boosfer and DaQuavis. After the last profile the roster repeats. Bots have their own IDs and a visible `_Bot` suffix, with a number for repeats. Group prefixes and the 16-character limit can shorten long names. Use the exact label in **Edit bots** to target one bot.
+
+The optional roster uses Minecraft’s public profile and skin services. The host looks up signed textures in the background. Click **Start now** to skip waiting. Unavailable profiles keep their bot names and default Minecraft appearance. To retry, return to **Skins** and confirm your choice before starting a new group.
+
+## Quick controls
+
+| Goal | In the J panel |
+| --- | --- |
+| Give Astra your controls | Pick **Play as me** in Survival. Movement keys take control back. K stops everything. |
+| Add workers during a run | **Add bot**, or **Team** to choose a count and apply changes. |
+| Have them work together | **All Auto** distributes gathering, defense and extra runner jobs as the team progresses. |
+| Run extra speedrunners | Choose up to **100** helpers, then **All speedrunners**. For exactly 100 bots including a separate leader, choose 99 helpers. |
+| Run PvP somewhere else | Move to the second location. Choose **Groups → New group → Bot match**. Use Groups to switch between them. |
+| Have bots hunt you | **Manhunt → 1–100 → Start hunt**. Stand in Survival. Move two blocks from the start or hit a hunter. |
+| Share materials | **Link packs → Bots only → Apply**. Choose **Bots + me** in Survival to include your own backpack. |
+| Manage all packs | **Inventory → All packs** or **Link packs → All packs**. The bottom row of icons controls the pages. |
+| Inspect or trade | **Inventory → bot name**. Use **Next** or scroll for more pages. Drag, click or shift-click. Armor and offhand are in the top row. Spectator can only look. Practice equipment is locked. |
+| Set a helper's job | **Edit bots → the current name → choose a helper → Jobs**. Choose a job or use **All Auto** or **All run**. |
+| Set gear | **Edit bots → Gear** for the leader or **Jobs** for a helper. Auto equips upgrades. Full iron is for runners. Manual leaves your selections in place. |
+| Change the whole group | Choose the group, then **Edit bots → Effects** or **Attributes → All bots**. The world must allow the matching vanilla command. Other groups and the host are excluded. |
+| Replace a leader | **Edit bots → Gear → Remove leader** when a living helper can take over. A helper also takes over if the leader falls. |
+| See decisions | **Activity** lists recent actions. Over ten bots, use **Team status** to see individual jobs. **Astra plans** shows strategy summaries. |
+| Stop one group | Select it under **Groups**, then choose **Stop session**. **K** stops every group. |
+
+The J panel keeps the world running. Editing an inventory holds that group's actions while you move items. Other groups, mobs and world time continue. Only one activity at once can use your own character or target you as its opponent.
+
+## Connected inventories
+
+Before you start, open **Helpers** or **Manhunt**, choose **Link packs**, pick a mode and press **Done**. During play, use **J → Link packs**, choose a mode and press **Apply**. The setting belongs to the selected group. Switching modes leaves every item where it is.
+
+| Mode | What happens |
+| --- | --- |
+| **Separate** | The default. Bots gather and carry their own supplies. Helpers can still deliver materials to a nearby leader. |
+| **Bots only** | The bots can use food and ordinary materials from each other’s packs, even at a distance. They can split a recipe across several inventories. |
+| **Bots + me** | Your 27 Survival backpack slots also supply the group. Your hotbar, armor and offhand stay private. In Manhunt this lets hunters use your supplies. Other players’ inventories stay private. |
+
+Each item stays in exactly one real slot. The link shares ordinary food and materials for gathering, crafting, building and smelting. Tools, equipment, named items and enchanted items stay personal unless moved by hand. One group at a time can use your backpack. Automatic access to your supplies pauses while you use another container. Sparring and practice matches keep their own gear. **Play as me** still pilots your character normally.
+
+### Moving items
+
+**All packs** works even with **Separate** selected. Occupied slots appear first. Move items with normal clicks, split a stack with a right click, drag across slots, or shift-click between a bot and your inventory. The navigation row stays out of the storage area.
+
+* The chest shows all items first and refreshes the sort. The head shows one bot per page. Hover over the compass to see the current page.
+* Arrows move one page. Paper jumps ten. The outer buttons jump to the first or last pack. You can hold an item on your cursor while switching pages to move it between bots.
+* Use the individual bot screen for armor and offhand. Only the selected group pauses while you edit. Spectator is view-only.
+
+### When a bot fills its pack
+
+It combines partial stacks first. With links on, a stack can split across several bots’ spare slots. If it still needs room for a useful item, it can drop ordinary seeds, rotten flesh or surplus common building blocks at its feet. It waits for the new item to be available for pickup before dropping anything. It keeps a building reserve and leaves custom items, equipment and valuables alone. Bots ignore discarded stacks so you can pick them up. This cleanup never drops items from your own character. If nothing can safely move, the new item may stay on the ground.
+
+## Large groups
+
+Choose **100** in Helpers or Manhunt. The **−10**, **−1**, **+1** and **+10** buttons let you set any count. Helpers are extra, so 100 helpers plus AstraBot makes 101 bots. With **Play as me**, you are the leader instead. The Manhunt count already includes the lead hunter.
+
+Above ten, bots appear in batches on clear, loaded ground. Use an open area with room for everyone. If the area is too cramped the game reports how many fit. **K** cancels pending spawns too. Wait for the group to finish spawning before using **All bots** so the edit reaches everyone. Click the current name in **Edit bots** to jump to a bot by page, or use **Prev** from the first bot to reach the last one.
+
+Large groups can slow your computer, especially when runners explore in different directions. Start with a few and increase the count gradually. You can reduce it with **J → Team → Apply team**. Removing a bot can drop its items in the world.
+
+## When a leader falls
+
+In a separate Speedrun, Follow, Guard or Explore group, a living teammate takes over. The other bots keep their names, health and items. A helper who takes a long detour can return to the group. When no one survives, that group ends.
+
+If a nearby leader dies during a portal build, the successor tries to collect the dropped materials, including supplies another helper picked up. It can finish the original frame or continue a bucket pour. Gear that burned in lava or went to another player needs replacing. The builder can mine more supports, and the other helpers stay clear until it crosses.
+
+Use **J → Edit bots → Gear → Remove leader** for a handoff without typing. With commands enabled, use `/kill AstraBot` to kill just that bot. `/kill @e` kills every entity, including players and teammates. Manhunt has its own respawn rules. A two-bot PvP match ends when one opponent loses.
+
+## Set up the optional planner
+
+Anyone can use **Local**. For the model option, the world host installs the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) for macOS or Windows, runs `codex` in Terminal or PowerShell and signs in with ChatGPT. Use `/model` to check whether GPT-6.3 Astra is available. The JAR includes no shared account or access key.
+
+Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. Each group uses the host’s own account. Guests need no Codex setup. For a custom installation, point `ASTRAPLAY_CODEX` at the absolute executable path. Windows requires the native `codex.exe`. The CLI runs in a temporary directory with a restricted response schema. No model-generated commands are executed.
+
+## How the bots play
+
+* **Local** uses Java behavior rules, pathfinding and Minecraft's server ticks. Start with two or three helpers if you get lag. Try 12 chunks of render distance, 6 simulation distance and a 60 FPS cap. More groups and generated terrain cost more CPU and memory.
+* **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. It omits chat, player names, world seed and exact coordinates. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
+* Auto workers hand over supplies, use different targets and guard the portal builder. They let the builder go first. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A worker that stalls for about five seconds tries a new approach. Longer stalls can change the target. Slow block breaks and active smelting count as progress.
+* A runner with water and enough building blocks checks for a sufficiently large exposed lava pool with a dry bank. It can cast ten obsidian with one bucket, recover the water, light the frame and enter. When that route is unsuitable it can mine obsidian with a diamond pickaxe. Speedrun is an experimental modded route with loaded-block searches and stronghold guidance. Terrain, combat and resource shortages can still defeat it.
+* In Manhunt, the lead hunter can race toward the dragon while the others pursue you. Each fallen hunter returns to its original camp after about five seconds if spawn space is safe. **Knockout** leaves the runner at one heart on a lethal hunter hit. Other damage can still kill you. **Survival death** uses normal death rules.
+* Combat uses original rules for reading equipment, spacing, shields and timing, tuned using aggregate fight statistics. It keeps local statistics in `config/astraplay/combat-learning.json`.
+
+## Late game
+
+Runners can pack their own workbench for a long dig and use spare stone picks to conserve iron. On the stronghold route they can craft a bow and arrows from materials they have. In the End they can bridge across gaps, dig through overhangs, dodge dragon breath, aim through gaps in crystal cages and move toward the dragon when it lands. Bring food, armor and arrows to improve their chances. None of this equipment is spawned for a survival run. The End fight has been tested separately with supplies. A win from a fresh world is still experimental.
+
+## Playing with friends
+
+Host your own integrated world with Essential. Press **J → Enable for this world**. The host controls the bots. A friend can accept or decline a sparring invitation. Use `/astra share off` to turn hosted play off. A remote server you join cannot run these bots through your client.
+
+## Optional chat shortcuts
+
+`/astra run 3 bots` starts a team with linked bot packs. `/astra link all` includes your backpack in Survival. `/astra link bots` shares between bots. `/astra link off` disconnects packs. `/astra inv all` opens the combined view.
+
+`/astra run 3` starts a team. `/astra run 100 speedrunner` starts a leader and 100 extra runners. `/astra team 3 auto` resizes the selected team. `/astra manhunt 100` starts a hunt. `/astra inv 100` opens helper slot 100. `/astra inv Astra_2` opens one inventory. `/astra log` shows activity. `/astra stop` stops the selected group. `/astra stop all` stops everything.
+
+Use exact bot names, including names such as `Dream_Bot`, for permitted vanilla commands, such as `/effect give Astra_2 minecraft:speed 60 0` and `/attribute Astra_2 minecraft:movement_speed base get`. Later groups use prefixes like `G2_`. Check **Edit bots** for the current leader’s name after a handoff.
+
+Tested on Fabric Loader 0.20.1, Fabric API 0.141.7, Essential 1.5.3 and Lithium 0.21.4 in an isolated local client. The guest in the host test was simulated. The mod requires Loader 0.18.4 or later and Fabric API for 1.21.11. No Minecraft files, world saves, account credentials or third-party clients are included.

@@ -1,0 +1,90 @@
+plugins {
+    id 'net.fabricmc.fabric-loom-remap' version '1.15.5'
+}
+group = 'dev.astraplay'
+version = '1.4.2'
+base { archivesName = 'AstraPlay-1.21.11' }
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        astraplay {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.18.4'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.3+1.21.11'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+tasks.register('classpathFiles') {
+    doLast {
+        file('build').mkdirs()
+        file('build/cp').text = sourceSets.main.compileClasspath.asPath
+        file('build/rt').text = sourceSets.client.runtimeClasspath.asPath
+    }
+}
+
+// Test classes and their separate Fabric entrypoint never go in the player JAR.
+def checkClasses = layout.buildDirectory.dir('check-classes')
+def checkMod = layout.buildDirectory.dir('check-mod')
+def testedMod = layout.buildDirectory.dir('tested-mod')
+tasks.register('compileChecks', JavaCompile) {
+    dependsOn 'classes'
+    source = fileTree('tests') { include '**/*.java' }
+    classpath = sourceSets.main.output + sourceSets.main.compileClasspath
+    destinationDirectory = checkClasses
+}
+tasks.register('stageChecks', Sync) {
+    dependsOn 'compileChecks'
+    from checkClasses
+    from('tests') { include 'fabric.mod.json' }
+    into checkMod
+}
+tasks.register('stageMod', Sync) {
+    dependsOn 'classes'
+    from sourceSets.main.output
+    into testedMod
+}
+tasks.register('platformCheck', JavaExec) {
+    group = 'verification'
+    description = 'Test platform paths, the optional planner, and bot identities.'
+    dependsOn 'compileChecks'
+    classpath = files(checkClasses) + sourceSets.main.runtimeClasspath
+    mainClass = 'dev.astraplay.PlatformCheck'
+    maxHeapSize = '384m'
+}
+tasks.register('gameCheck', JavaExec) {
+    group = 'verification'
+    description = 'Exercise movement, navigation, armor and smelting in Minecraft.'
+    dependsOn 'stageMod', 'stageChecks'
+    mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotServer'
+    classpath = files(testedMod, checkMod) + configurations.runtimeClasspath
+    maxHeapSize = '950m'
+    jvmArgs '-XX:ActiveProcessorCount=2', '-Djava.awt.headless=true', '-Dfabric.development=true',
+            '-Dfabric-api.gametest', '-Dfabric-api.gametest.report-file=reports/report.xml'
+    args 'nogui'
+    workingDir = layout.buildDirectory.dir('game-check').get().asFile
+    doFirst {
+        workingDir.mkdirs()
+        new File(workingDir, 'server.properties').createNewFile()
+        new File(workingDir, 'reports/report.xml').delete()
+    }
+    doLast {
+        def xml = new File(workingDir, 'reports/report.xml').getText('UTF-8')
+        if (xml.contains('<failure') || xml.contains('<error') || xml.contains('<skipped') ||
+                (xml =~ /name="astraplay_checks:/).count < 4) {
+            throw new GradleException('Incomplete or failed Minecraft tests. Check the GameTest report.')
+        }
+    }
+}

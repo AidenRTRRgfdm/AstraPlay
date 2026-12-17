@@ -1,0 +1,74 @@
+# <img src="src/main/resources/assets/astraplay/icon.png" width="40" height="40" alt="AP"> AstraPlay
+
+Run a survival team, practice PvP or start a Manhunt in a Minecraft world you host. Press **J** to manage your bots while the game keeps running. Press **K** to stop them all.
+
+**Minecraft Java 1.21.11** · **Fabric** · **macOS and Windows** · **Java 21**
+
+[Download the mod](https://github.com/AidenRTRRgfdm/AstraPlay/releases/latest/download/AstraPlay-1.21.11-1.4.2.jar) · [Full controls and commands](GUIDE.md) · [Release notes](CHANGELOG.md)
+
+## Install and play
+
+1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.2.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
+
+Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
+
+<p align="center">
+  <img src="art/controls.png" width="48%" alt="J panel with Local, GPT-6.3 Astra, Speedrun, Duel me, Bot match, Follow me and Manhunt">
+  <img src="art/skins.png" width="48%" alt="Optional creator roster with WiZoX selected as the first bot">
+</p>
+
+## Choose a challenge
+
+| Goal | In the J menu |
+| --- | --- |
+| Start a team | **Helpers → 3 → All Auto → Done → Speedrun**. Bots share tasks, split iron between furnaces and give the portal builder room. |
+| Race the hunters | **Manhunt → choose a count → Start hunt**. Move two blocks or hit a hunter to start the chase. |
+| Start a second group | Move to another location. Choose **Groups → New group → Bot match** to run a duel while the first team keeps working. |
+| Move items | Choose **Inventory → a bot** or **All packs**. Use **Link packs** to let the team share supplies. |
+| Customize the roster | Before starting, choose **Skins → Creator skins → first name → Done**. Return to **Astra names** to switch back. |
+| Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** stops all teams. |
+
+You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
+
+## Local or GPT-6.3 Astra
+
+**Local** is the default. Java code makes decisions and handles movement, crafting and combat. It works without Codex or an OpenAI account.
+
+**GPT-6.3 Astra** is optional and only the host sets it up.
+
+1. Install the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) for macOS or Windows. Open Terminal or PowerShell, run `codex` and sign in with ChatGPT.
+2. Enter `/model` in Codex to check whether [GPT-6.3 Astra is available on your account](https://learn.chatgpt.com/docs/models). Restart your launcher after installing the CLI.
+3. In Minecraft, select **J → GPT-6.3 Astra** before starting a group. Open **J → Activity → Astra plans** to see the decisions. The calls use temporary CLI sessions and do not create a sidebar chat.
+
+The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The mod leaves out chat, player names, seed and exact coordinates. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. The response can select an action from a fixed list. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
+
+## Multiplayer and skins
+
+Use your own single-player world or host it with Essential. Once shared, press **J → Enable for this world**. Guests can see the bots and accept or decline sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
+
+Creator skins are optional. The game looks up public Minecraft profiles online and checks signed textures. Bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skins ship in the mod. The usernames identify public profiles and imply no endorsement.
+
+## Troubleshooting and removal
+
+- **J does nothing** — Check the game version, Fabric API and the AstraPlay key binding in Minecraft’s controls. Use a world you host. Look in your instance’s `logs/latest.log` for startup errors.
+- **The planner stays local** — Run `codex --version`, then `codex` and `/model`. For a custom installation, set `ASTRAPLAY_CODEX` to the absolute path of the CLI executable before starting the launcher. On Windows use the native `codex.exe`.
+- **The host starts lagging** — Use **J → Team** to reduce the count. Try two helpers, six simulation chunks and a frame cap before scaling up.
+- **To uninstall** — Press **K**, save and quit, then remove AstraPlay from the profile’s `mods` folder. Local combat statistics live in `config/astraplay/combat-learning.json`.
+
+## Build and test
+
+Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the required development dependencies.
+
+```sh
+gradle --no-daemon remapJar platformCheck gameCheck
+```
+
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+
+## Credits
+
+AstraPlay by AnRRgm, built with coding assistance from OpenAI Codex (GPT-6). The AP logo uses two vector paths and a border. No image generator was used. Built with Fabric Loader, Fabric API, Fabric Loom and Mojang mappings. Minecraft and associated assets belong to their respective owners. This independent mod has no affiliation with Mojang, Microsoft, OpenAI or the listed creators.
+
+The JAR is available for play. No separate open-source license has been granted for the code or artwork.

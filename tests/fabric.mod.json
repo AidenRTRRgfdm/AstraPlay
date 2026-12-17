@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "astraplay_checks",
+  "version": "1.0.0",
+  "entrypoints": { "fabric-gametest": [ "dev.astraplay.SmokeTest" ] }
+}
