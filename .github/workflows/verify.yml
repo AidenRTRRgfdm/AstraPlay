@@ -25,20 +25,32 @@ jobs:
         with:
           gradle-version: '9.3.0'
           cache-disabled: true
-      - name: Install the CLI for offline checks
+      - name: Check the official CLI on macOS
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          npm install --prefix build/cli --ignore-scripts --no-save --no-fund --no-audit @openai/codex@0.178.0
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            exe=$(find "$PWD/build/cli" -type f -path '*/vendor/*/bin/codex' -print -quit)
-            test -x "$exe"
-            echo "CODEX_INSTALL_DIR=$(dirname "$exe")" >> "$GITHUB_ENV"
-          fi
-      - name: Build, verify the CLI and run Minecraft GameTests
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-save --no-fund --no-audit @openai/codex@0.178.0
+          exe=$(find "$RUNNER_TEMP/cli" -type f -path '*/vendor/*/bin/codex' -print -quit)
+          "$exe" --version
+          echo "CODEX_INSTALL_DIR=$(dirname "$exe")" >> "$GITHUB_ENV"
+      - name: Check the official CLI on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:APPDATA 'npm'
+          npm install --global --prefix "$prefix" --ignore-scripts --no-fund --no-audit @openai/codex@0.178.0
+          if ($LASTEXITCODE -ne 0) { throw "npm install failed" }
+          $bin = Get-ChildItem "$prefix/node_modules/@openai" -Filter codex.exe -Recurse -File | Select-Object -First 1
+          if (!$bin) { throw "Missing Windows CLI binary" }
+          Write-Host "Using $($bin.FullName)"
+          & $bin.FullName --version
+          if ($LASTEXITCODE -ne 0) { throw "The Windows CLI failed to start" }
+      - name: Build and run Minecraft GameTests
+        run: gradle --no-daemon --max-workers=2 --stacktrace remapJar gameCheck
+      - name: Verify native Codex discovery without a model call
         env:
-          NPM_CONFIG_PREFIX: ${{ github.workspace }}/build/cli
           ASTRAPLAY_TEST_CLI: 'true'
-        run: gradle --no-daemon --max-workers=2 --stacktrace remapJar platformCheck gameCheck
+        run: gradle --no-daemon --max-workers=2 platformCheck
       - name: Check the playable JAR
         shell: bash
         run: |
