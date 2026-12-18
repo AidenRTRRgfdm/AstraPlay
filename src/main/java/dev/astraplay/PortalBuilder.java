@@ -24,7 +24,7 @@ final class PortalBuilder {
     private final Direction front,right;
     private int failures,wait,supplyUntil;
     private static final List<Item> FILL=List.of(Items.DIRT,Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
-        Items.NETHERRACK,Items.ANDESITE,Items.DIORITE,Items.GRANITE,Items.STONE,Items.BLACKSTONE);
+        Items.NETHERRACK,Items.ANDESITE,Items.DIORITE,Items.GRANITE,Items.STONE,Items.DEEPSLATE,Items.BLACKSTONE);
     boolean needsBlocks(){return supplyUntil>0;}
     private int missingSupports(){
         int n=0;
@@ -139,7 +139,7 @@ final class PortalBuilder {
             if(supplyUntil==0){supplyUntil=bot.tickCount+410;w.reset();}
             if(bot.tickCount>supplyUntil){stalled=true;w.action="Missing corner blocks";return;}
             w.survey.protectedSite=site();
-            try{w.gather(Survey.Find.STONE);}finally{w.survey.protectedSite=null;}
+            try{w.gatherSupports();}finally{w.survey.protectedSite=null;}
             w.action="Gathering portal supports";return;
         }
         if(supplyUntil>0){w.reset();supplyUntil=failures=0;}

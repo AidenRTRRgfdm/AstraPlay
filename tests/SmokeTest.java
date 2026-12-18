@@ -17,6 +17,154 @@ import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Runs against Minecraft using Fabric GameTest in an isolated world. */
 public class SmokeTest {
+    private static void sharedMiningDrop(GameTestHelper h,BlockPos pos,net.minecraft.world.item.Item expected) {
+        var drops=h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new net.minecraft.world.phys.AABB(pos).inflate(.25),e->e.isAlive());
+        if(!h.getLevel().getBlockState(pos).isAir() || drops.isEmpty() ||
+                drops.stream().anyMatch(e->!e.getItem().is(expected)))h.fail("Wrong shared mining drop, expected "+expected);
+        drops.forEach(e->e.discard());
+    }
+
+    @GameTest(maxTicks=250,skyAccess=true)
+    public void sharedBoostedPick(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=pad(h,220).offset(3,0,3);
+        var host=huntRunner(world,"ToolHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(96,host,Session.Mode.RUN,false,false,null);
+        if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("No room for second miner");
+        game.supplies.set(SupplyLink.Mode.FULL);
+        game.keepOnClose();
+        var a=game.first;
+        var b=new Worker(game.team.avatars().getFirst());
+        b.bag.link=game.supplies;
+        var iron=boostedIronPick(world);
+        var diamond=new ItemStack(Items.DIAMOND_PICKAXE);
+        var fortune=new ItemStack(Items.IRON_PICKAXE);
+        var registry=world.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT);
+        fortune.enchant(registry.getOrThrow(Enchantments.FORTUNE),3);
+        var inv=a.bag.inv;
+        for(int i=0;i<9;i++)inv.setItem(i,i==1?iron:new ItemStack(Items.EMERALD,4));
+        inv.setItem(21,diamond);
+        for(var w:java.util.List.of(a,b)){
+            w.bot.snapTo(Vec3.atBottomCenterOf(w==a?camp.west(2):camp.east(2)),0,0);
+            w.bot.connection.resetPosition();w.bot.setOnGround(true);
+            w.bag.inv.setSelectedSlot(1);
+            if(w.bot.getMainHandItem()!=iron)h.fail("Both miners must start on the same enchanted iron pick");
+        }
+        var rock=camp.west();
+        var portal=camp.east();
+        world.setBlockAndUpdate(rock,Blocks.DEEPSLATE.defaultBlockState());
+        world.setBlockAndUpdate(portal,Blocks.OBSIDIAN.defaultBlockState());
+        Runnable close=()->{a.hands.stop();b.hands.stop();game.close();host.getTextFilter().leave();};
+        h.onEachTick(()->{
+            if(a.bot.isRemoved())return;
+            try {
+                if(h.getTick()>230)h.fail("Shared miners stalled on "+a.hands.digging+" and "+b.hands.digging);
+                int phase=a.hands.mined;
+                if(phase<3) {
+                    var tool=phase==0?iron:phase==1?diamond:fortune;
+                    if(!a.hands.mine(rock,phase==1) || a.bot.getMainHandItem()!=tool)
+                        h.fail("Wrong shared tool for deepslate phase "+phase);
+                    if(b.hands.digging!=null && b.bot.getMainHandItem()!=diamond)
+                        h.fail("Equipping Fortune from storage displaced the obsidian miner's diamond pick");
+                    if(a.hands.mined>phase) {
+                        sharedMiningDrop(h,rock,phase==0?Items.DEEPSLATE:phase==1?Items.COBBLED_DEEPSLATE:Items.DIAMOND);
+                        if(phase==0)world.setBlockAndUpdate(rock,Blocks.DEEPSLATE.defaultBlockState());
+                        if(phase==1) {
+                            inv.setItem(32,fortune);
+                            world.setBlockAndUpdate(rock,Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState());
+                        }
+                    }
+                }
+                if(b.hands.mined==0) {
+                    if(!b.hands.mine(portal) || b.bot.getMainHandItem()!=diamond)
+                        h.fail("Obsidian needs the diamond pick from storage");
+                    if(phase==0 && (a.bot.getMainHandItem()!=iron || inv.getItem(1)!=iron))
+                        h.fail("Full hotbar swap took the active deepslate miner's Efficiency V iron pick");
+                    if(b.hands.mined==1)sharedMiningDrop(h,portal,Items.OBSIDIAN);
+                }
+                if(a.hands.mined!=3 || b.hands.mined!=1)return;
+                b.hands.beforeTick();
+                if(b.bot.getMainHandItem()==diamond && h.getTick()<225)return;
+                if(b.bot.getMainHandItem()!=iron)h.fail("Still holding plain diamond after the obsidian break");
+                if(inv.countItem(Items.EMERALD)!=32 || inv.countItem(Items.IRON_PICKAXE)!=2 ||
+                        inv.countItem(Items.DIAMOND_PICKAXE)!=1 || diamond.getDamageValue()!=1 ||
+                        a.bag.remaining(Items.DIAMOND_PICKAXE)!=diamond.getMaxDamage()-1 ||
+                        b.bag.remaining(Items.DIAMOND_PICKAXE)!=diamond.getMaxDamage()-1)
+                    h.fail("Shared swaps lost inventory or pooled the two diamond pick uses");
+            }catch(RuntimeException|Error e){close.run();throw e;}
+            close.run();
+            System.out.println("SHARED BOOST PASS full hotbar, simultaneous Efficiency iron and diamond mining, Silk, cobbled, Fortune and obsidian drops");
+            h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=60,skyAccess=true)
+    public void fortressRoute(GameTestHelper h) {
+        // GameTestServer disables structures. Generate a real start in a temporary
+        // Nether chunk and index just its metadata without changing world options.
+        var nether=h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        if(nether==null)h.fail("Missing GameTest Nether");
+        var chunks=nether.getChunkSource();
+        var state=chunks.getGeneratorState();
+        var fortress=nether.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                .getOrThrow(net.minecraft.world.level.levelgen.structure.BuiltinStructures.FORTRESS);
+        var spread=(net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement)
+                state.getPlacementsForStructure(fortress).getFirst();
+        // Fortresses share their placement grid with bastions.
+        for(int region=0;region<20;region++) {
+            var pos=spread.getPotentialStructureChunk(state.getLevelSeed(),region*spread.spacing(),0);
+            var chunk=new net.minecraft.world.level.chunk.ProtoChunk(pos,net.minecraft.world.level.chunk.UpgradeData.EMPTY,
+                    nether,nether.palettedContainerFactory(),null);
+            chunks.getGenerator().createStructures(nether.registryAccess(),state,nether.structureManager(),chunk,
+                    nether.getStructureManager(),nether.dimension());
+            var start=chunk.getStartForStructure(fortress.value());
+            if(start==null || !start.isValid() || start.getPieces().isEmpty())continue;
+            nether.onStructureStartsAvailable(chunk);
+            h.runAfterDelay(2,()->{
+                var host=huntRunner(h.getLevel(),"RouteHost",Vec3.atBottomCenterOf(pad(h,234).east(3)));
+                try(var game=Session.start(97,host,Session.Mode.RUN,false,false,null)) {
+                    var route=FortressRoute.forRunner(game.first);
+                    var origin=pos.getMiddleBlockPosition(73);
+                    if(route.locateGenerated(h.getLevel(),origin)!=null ||
+                            !nether.structureManager().shouldGenerateStructures() && route.locate(nether,origin)!=null ||
+                            route.lookups()!=0)h.fail("Fortress search ignored dimension or structure settings");
+                    var target=route.locateGenerated(nether,origin);
+                    if(target==null || !target.atY(0).equals(spread.getLocatePos(pos).atY(0)) ||
+                            target.getY()<40 || target.getY()>100 || route.lookups()!=1)
+                        h.fail("Native fortress lookup missed "+pos+" or returned unsafe height: "+target);
+                    var lanes=new java.util.HashSet<BlockPos>();
+                    for(int i=0;i<8;i++) {
+                        var from=origin.offset(-125,0,i*3);
+                        // No join, so a route query cannot rely on player chunk tickets.
+                        var bot=new Avatar(nether,"Guide"+i,Vec3.atBottomCenterOf(from),false);
+                        try {
+                            var worker=new Worker(bot);
+                            worker.join(game.team);
+                            var shared=FortressRoute.forRunner(worker);
+                            if(shared!=route || !target.equals(shared.locateGenerated(nether,from)) || shared.lookups()!=1)
+                                h.fail("Nearby runner repeated the fortress search");
+                            var step=shared.waypoint(bot,target);
+                            if(step==null || Math.abs(step.getX()-target.getX())>10 || Math.abs(step.getZ()-target.getZ())>10 ||
+                                    step.getY()!=from.getY() || !step.equals(shared.waypoint(bot,target)) || !lanes.add(step))
+                                h.fail("Unstable or overlapping fortress approach: "+step);
+                        }finally{bot.getTextFilter().leave();}
+                    }
+                    if(route.locateGenerated(nether,origin.east(600))!=null || route.lookups()!=1)
+                        h.fail("An unrelated portal reused the target or bypassed the same-tick search budget");
+                    System.out.println("FORTRESS PASS native start "+pos+" target "+target+" shared by eight approaches in one lookup");
+                }finally{
+                    host.getTextFilter().leave();
+                    chunk.setAllStarts(java.util.Map.of());
+                    nether.onStructureStartsAvailable(chunk);
+                }
+                h.succeed();
+            });
+            return;
+        }
+        h.fail("Nether generator produced no fortress starts in 20 candidate regions");
+    }
+
     @GameTest(maxTicks=300,skyAccess=true)
     public void smeltHandoff(GameTestHelper h) {
         var level=h.getLevel();
@@ -761,6 +909,50 @@ public class SmokeTest {
         h.succeed();
     }
 
+    @GameTest(maxTicks=90,skyAccess=true)
+    public void fortressLoot(GameTestHelper h) {
+        var world=h.getLevel();
+        var host=huntRunner(world,"RodHost",Vec3.atBottomCenterOf(pad(h,228).east(3)));
+        try(var game=Session.start(98,host,Session.Mode.RUN,false,false,null)){
+            if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("Missing rod collector");
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.keepOnClose();
+            var w=new Worker(game.team.avatars().getFirst());
+            w.bag.link=game.supplies;
+            var inv=game.first.bag.inv;
+            // All 36 slots occupied, three stacks of fortress blocks, no
+            // ordinary surplus cobble. Only one more rod needed after this one.
+            for(int i=0;i<36;i++)inv.setItem(i,new ItemStack(Items.DIAMOND,64));
+            inv.setItem(0,boostedIronPick(world));
+            inv.setItem(1,new ItemStack(Items.STONE,64));
+            inv.setItem(2,new ItemStack(Items.COBBLESTONE,15));
+            inv.setItem(3,new ItemStack(Items.BLAZE_POWDER,10));
+            for(int i=32;i<35;i++)inv.setItem(i,new ItemStack(Items.NETHER_BRICKS,64));
+            var named=new ItemStack(Items.NETHER_BRICKS);
+            named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Keep"));
+            inv.setItem(35,named);
+            var pos=w.bot.position();
+            var rod=new net.minecraft.world.entity.item.ItemEntity(world,pos.x+1.15,pos.y,pos.z,new ItemStack(Items.BLAZE_ROD));
+            world.addFreshEntity(rod);
+            rod.setPickUpDelay(15);
+            w.collectTarget(rod);
+            if(!rod.isAlive() || inv.getFreeSlot()>=0)h.fail("Spent inventory space during pickup delay");
+            rod.setNoPickUpDelay();
+            if(!w.collectTarget(rod) || rod.isAlive() || inv.countItem(Items.BLAZE_ROD)!=1)
+                h.fail("Left an in-reach blaze rod beside a pack of fortress blocks");
+            var drops=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    w.bot.getBoundingBox().inflate(4),PackSpace::left);
+            if(drops.size()!=1 || !drops.getFirst().getItem().is(Items.NETHER_BRICKS) ||
+                    drops.getFirst().getItem().getCount()!=64 || inv.countItem(Items.NETHER_BRICKS)!=129 ||
+                    inv.getItem(35)!=named || inv.countItem(Items.DIAMOND)!=28*64 || !inv.getItem(0).isEnchanted() ||
+                    !game.first.bag.craft(1,Items.BLAZE_ROD) || inv.countItem(Items.BLAZE_POWDER)!=12)
+                h.fail("Wrong discard, lost protected item or failed to use the recovered rod");
+            drops.forEach(e->e.discard());
+            System.out.println("ROD PASS shared full pack dropped 64 surplus Nether bricks, collected a delayed rod and crafted powder");
+        }finally{host.getTextFilter().leave();}
+        h.succeed();
+    }
+
     @GameTest(maxTicks=40,skyAccess=true)
     public void pearlPile(GameTestHelper h) {
         var world=h.getLevel();
@@ -820,12 +1012,12 @@ public class SmokeTest {
             if(iron.getEnchantments().size()!=5)h.fail("Missing enchanted pick fixture");
             bag.inv.setItem(0,diamond);
             bag.inv.setItem(1,iron);
-            for(var block:java.util.List.of(Blocks.ANDESITE,Blocks.NETHERRACK,Blocks.STONE)){
+            for(var block:java.util.List.of(Blocks.ANDESITE,Blocks.NETHERRACK,Blocks.STONE,Blocks.DEEPSLATE,Blocks.IRON_ORE,Blocks.DEEPSLATE_IRON_ORE)){
                 bag.inv.setSelectedSlot(0);
                 bag.tool(block.defaultBlockState());
                 if(bot.getMainHandItem()!=iron)h.fail("Skipped faster Efficiency pick on "+block);
             }
-            for(var block:java.util.List.of(Blocks.IRON_ORE,Blocks.DEEPSLATE_DIAMOND_ORE,Blocks.COAL_ORE,Blocks.OBSIDIAN)){
+            for(var block:java.util.List.of(Blocks.DEEPSLATE_DIAMOND_ORE,Blocks.COAL_ORE,Blocks.OBSIDIAN)){
                 bag.inv.setSelectedSlot(1);
                 bag.tool(block.defaultBlockState());
                 if(bot.getMainHandItem()!=diamond || !bot.hasCorrectToolForDrops(block.defaultBlockState()))
@@ -834,7 +1026,7 @@ public class SmokeTest {
             bag.inv.setSelectedSlot(1);
             bag.tool(Blocks.STONE.defaultBlockState(),true);
             if(bot.getMainHandItem()!=diamond)h.fail("Used Silk Touch while gathering cobblestone");
-            System.out.println("BOOSTED PICK PASS fast iron for digging, diamond for raw drops, cobblestone and obsidian");
+            System.out.println("BOOSTED PICK PASS fast iron for digging and smeltable ore, diamond for coal, diamonds, cobblestone and obsidian");
         }finally{bot.getInventory().clearContent();bot.retire();}
         h.succeed();
     }
@@ -978,6 +1170,100 @@ public class SmokeTest {
                 System.out.println("TWIN PASS 7 raw to portal tools in "+bot.tickCount+" ticks with two real furnaces and "+r.fire.sideWork+" side tasks");
                 bot.retire();h.succeed();
             }
+        });
+    }
+
+    @GameTest(maxTicks=180,skyAccess=true)
+    public void speedLedge(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=h.absolutePos(new BlockPos(1,245,1));
+        var bend=start.east(4);
+        var goal=bend.south(3);
+        for(int x=0;x<=4;x++)world.setBlockAndUpdate(start.east(x).below(),Blocks.DEEPSLATE.defaultBlockState());
+        for(int z=1;z<=3;z++){
+            world.setBlockAndUpdate(bend.south(z).below(),Blocks.DEEPSLATE.defaultBlockState());
+            for(int y=0;y<3;y++)world.setBlockAndUpdate(bend.south(z).west().above(y),Blocks.DEEPSLATE.defaultBlockState());
+        }
+        var bot=new Avatar(world,"LedgeWalker",Vec3.atBottomCenterOf(start),false);
+        bot.join();bot.setOnGround(true);
+        var w=new Worker(bot);
+        bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,240,9));
+        int[] settled={0};
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            if(h.getTick()%2==0){
+                w.begin();
+                w.nav.go(goal,.35);
+            }
+            if(bot.getY()<start.getY()-.1 || h.getTick()>160){
+                bot.retire();h.fail("Speed X failed to round the ledge at "+bot.position()+" toward "+goal);return;
+            }
+            if(bot.onGround() && bot.position().distanceToSqr(Vec3.atBottomCenterOf(goal))<.16)settled[0]++;
+            else settled[0]=0;
+            if(settled[0]>=10){
+                System.out.println("LEDGE PASS Speed X rounded a one-wide corner and settled after "+h.getTick()+" ticks");
+                bot.retire();h.succeed();
+            }
+        });
+    }
+
+    @GameTest(maxTicks=150,skyAccess=true)
+    public void sharedPackStall(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=pad(h,196).offset(3,0,3);
+        for(int y=0;y<3;y++)world.setBlockAndUpdate(start.east().above(y),Blocks.DEEPSLATE.defaultBlockState());
+        var bot=new Avatar(world,"WallRunner",Vec3.atBottomCenterOf(start),false);
+        var mate=new Avatar(world,"PackMate",Vec3.atBottomCenterOf(start.west(3)),false);
+        bot.join();mate.join();
+        bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,200,9));
+        if(!new FullInventory().merge(java.util.List.of(bot,mate))) {
+            bot.retire();mate.retire();h.fail("Could not link test inventories");return;
+        }
+        var worker=new Worker(bot);
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            // Keep the controller pushing into the wall. Only the teammate makes progress.
+            int count=1+(int)(h.getTick()%61);
+            mate.getInventory().setItem(9,new ItemStack(Items.EMERALD,count));
+            worker.begin();
+            worker.action="Looking for obsidian";
+            worker.recovery.check(null,true);
+            boolean shared=bot.getInventory().countItem(Items.EMERALD)==count;
+            if(!shared || worker.recovery.reroutes>0 || h.getTick()>=125) {
+                bot.getInventory().clearContent();
+                bot.retire();mate.retire();
+                if(!shared)h.fail("Teammate's inventory change did not reach the runner");
+                if(worker.recovery.reroutes==0)h.fail("Shared pickups kept resetting the blocked runner's watchdog");
+                System.out.println("PACK STALL PASS rerouted through inventory churn after "+h.getTick()+" ticks");
+                h.succeed();return;
+            }
+            Drive.look(bot,Vec3.atCenterOf(start.east()));
+            Drive.steer(bot,new Vec3(1,0,0),1,false,false);
+        });
+    }
+
+    @GameTest(maxTicks=240,skyAccess=true)
+    public void uninterruptedObsidian(GameTestHelper h) {
+        var world=h.getLevel();
+        var pos=pad(h,207).offset(3,0,3);
+        world.setBlockAndUpdate(pos,Blocks.OBSIDIAN.defaultBlockState());
+        var bot=new Avatar(world,"SlowMiner",Vec3.atBottomCenterOf(pos.west(2)),false);
+        bot.join();bot.setOnGround(true);
+        var worker=new Worker(bot);
+        worker.bag.inv.setItem(0,new ItemStack(Items.DIAMOND_PICKAXE));
+        worker.bag.inv.setSelectedSlot(0);
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            worker.begin();
+            worker.action="Mining obsidian";
+            boolean mining=!worker.recovery.check(null,true) && worker.hands.mine(pos);
+            if(mining && worker.hands.mined==0 && h.getTick()<225)return;
+            worker.hands.stop();
+            bot.getInventory().clearContent();bot.retire();
+            if(worker.recovery.reroutes!=0 || worker.hands.mined!=1 || !world.getBlockState(pos).isAir() || h.getTick()<100)
+                h.fail("Slow obsidian break interrupted or skipped after "+h.getTick()+" ticks");
+            System.out.println("SLOW MINING PASS uninterrupted obsidian break in "+h.getTick()+" ticks");
+            h.succeed();
         });
     }
 }

@@ -30,6 +30,9 @@ final class Expedition {
     private final Survey nearby, farther, springs, pools;
     private final DragonBattle dragon;
     private BlockPos portal,netherHome,route,frame,destination,water,fluid,crust,fort,spawner;
+    private FortressRoute fortresses;
+    private BlockPos fortressGoal,approach;
+    private int fortressRetry,changeApproach;
     private PortalBuilder build;
     private CastPortal cast;
     private CastPortal.Search bank;
@@ -107,6 +110,8 @@ final class Expedition {
         TaskState.put(d,"Frame",frame);TaskState.put(d,"End",destination);
         TaskState.put(d,"Water",water);TaskState.put(d,"Fluid",fluid);TaskState.put(d,"Crust",crust);
         TaskState.put(d,"Fort",fort);TaskState.put(d,"Spawner",spawner);
+        TaskState.put(d,"FortressGoal",fortressGoal);
+        TaskState.deadline(d,"FortressRetry",t,fortressRetry);
         d.putBoolean("ReturnForEyes",returnForEyes);d.putBoolean("Returned",returned);
         d.putBoolean("Finished",finished);d.putBoolean("SearchPortal",searchPortal);
         if(casting())d.put("Cast",cast.saveTask());
@@ -133,6 +138,10 @@ final class Expedition {
         cool=TaskState.until(d,"Cool",t,5);
         restoreUntil=t+60;
         if(a.level().dimension()==Level.NETHER){
+            if(a.level().structureManager().shouldGenerateStructures()){
+                fortressGoal=TaskState.pos(d,"FortressGoal",a,0);
+                fortressRetry=TaskState.until(d,"FortressRetry",t,240);
+            }
             fort=TaskState.target(d,"Fort",a,160,Find.FORTRESS.check);
             spawner=TaskState.target(d,"Spawner",a,128,Find.SPAWNER.check);
             spawnerSince=t-TaskState.number(d,"SpawnerAge",1101);
@@ -233,6 +242,7 @@ final class Expedition {
         build=null;cast=null;bank=null;pools.clear();poolAt=0;
         nearby.clear();farther.clear();springs.clear();w.nav.reset();
         route=frame=portal=destination=water=fluid=crust=null;
+        fort=spawner=fortressGoal=approach=null;fortressRetry=changeApproach=0;
         scanAfter=searchAt=cool=0;searchPortal=true;enterTime=a.tickCount;
         returnForEyes=false;exit=null;doorway=nearbyDoorway();safeBank=null;
         if (a.level().dimension()==Level.NETHER) {
@@ -582,6 +592,35 @@ final class Expedition {
         return true;
     }
 
+    private boolean towardFortress(){
+        int t=a.tickCount;
+        if(t<fortressRetry || t-enterTime<15)return false;
+        if(fortresses==null)fortresses=FortressRoute.forRunner(w);
+        if(fortressGoal!=null && !a.level().getWorldBorder().isWithinBounds(fortressGoal))
+            fortressGoal=approach=null;
+        if(fortressGoal==null){
+            fortressGoal=fortresses.locate(a.level(),a.blockPosition());
+            if(fortressGoal==null){
+                fortressRetry=t+60+Math.floorMod(a.getId(),40);
+                return false;
+            }
+        }
+        if(approach==null || t>=changeApproach || !a.level().getWorldBorder().isWithinBounds(approach)){
+            approach=fortresses.waypoint(a,fortressGoal);
+            changeApproach=t+40;
+        }
+        if(approach==null || approach.distSqr(a.blockPosition())<=12*12){
+            // Survey the surrounding bridges instead of repeatedly returning
+            // to an estimated column that may be inside a wall.
+            fortressRetry=t+240;approach=null;
+            return false;
+        }
+        w.action="Travelling to fortress";
+        if(w.travel(approach,2.5,true))return true;
+        fortressRetry=t+32;approach=null;w.nav.reset();
+        return false;
+    }
+
     private void nether() {
         // Craft first. Dozens of extra drops must not keep the whole team
         // in the fortress once the shared pack has enough for the return.
@@ -641,6 +680,8 @@ final class Expedition {
         }
         if((fort==null || fort.getY()>=here.getY()-2) && hunt(EntityType.BLAZE,"blazes",24))return;
         if(pearls<EYES && fort==null && hunt(EntityType.ENDERMAN,"Endermen",16))return;
+        if(fort==null && towardFortress())return;
+        if(fort!=null)fortressRetry=a.tickCount+180;
         w.action="Searching for a fortress";
         if(fort==null || fort.distSqr(a.blockPosition())<20 || !w.travel(fort,2.4,true)) {fort=null;w.explore();}
     }

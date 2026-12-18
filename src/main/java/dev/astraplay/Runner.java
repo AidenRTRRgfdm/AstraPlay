@@ -164,7 +164,7 @@ final class Runner {
         // Finish a pour before taking an unrelated planner detour. The casting
         // sequence has its own timeouts, including attempts to recover water.
         if(trip.frameReady() || trip.relaying() || trip.goingBack()) {trip.tick();return;}
-        if(w.recovery.check(this,true) || w.gear.nearby())return;
+        if(w.recovery.check(this,true) || !w.collectingPriority() && w.gear.nearby())return;
         if (bot.level().dimension()!=Level.OVERWORLD) {trip.tick();return;}
         if (goal()==Goal.SCOUT && bot.tickCount-goalStart<160) {w.action="Scouting";w.explore();return;}
         if (goal()==Goal.STOCK_WOOD && bag.count(ItemTags.LOGS_THAT_BURN)<gathered+3) {w.gather(Find.LOG);return;}

@@ -77,6 +77,16 @@ public final class Drive {
         pitch=(float)-Math.toDegrees(Math.atan2(d.y,d.horizontalDistance()));
         p.setYRot(yaw);p.setXRot(pitch);p.setYHeadRot(yaw);
     }
+    // Short steps must remain controllable at high Speed levels. Reduce
+    // movement input only, leaving attributes and combat movement alone.
+    static void step(ServerPlayer p,Vec3 direction,double power,boolean jump) {
+        if(!p.isInWater() && !p.isInLava()) {
+            double speed=p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+            if(speed>.12)power*=.12/speed;
+        }
+        steer(p,direction,power,false,jump);
+    }
+
     static void steer(ServerPlayer p,Vec3 direction,double power,boolean sprint,boolean jump) {
         if(p instanceof Avatar bot){bot.steer(direction,power,sprint,jump);return;}
         if(p!=pilot)return;

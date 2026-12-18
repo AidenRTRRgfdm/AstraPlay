@@ -33,7 +33,8 @@ final class Crew implements AutoCloseable {
     }
     private final Session session;
     final TeamBenches benches=new TeamBenches();
-    private int planAt;
+    final FortressRoute fortresses;
+    private int planAt,nextHelper;
     private boolean needStone,needCoal,needWood;
     private final java.util.Map<Integer,Member> hunts=new java.util.HashMap<>();
     private Worker lead;
@@ -129,6 +130,7 @@ final class Crew implements AutoCloseable {
 
     Crew(Session s) {
         session=s;lead=s.first;player=lead.bot;
+        fortresses=s.supplies.fortresses;
         lastWorld=player.level();lastPoint=player.blockPosition();
         lead.join(this);
     }
@@ -415,14 +417,18 @@ final class Crew implements AutoCloseable {
             if(site!=null)sites.add(site);
         }
         int n=members.size();
+        int first=nextHelper,waiting=-1;
         long end=System.nanoTime()+Math.min(3_800_000L,1_600_000L+n*340_000L);
         for(int k=0;k<n;k++) {
-            Member m=members.get((player.tickCount/2+k)%n);
+            int index=(first+k)%n;
+            Member m=members.get(index);
             try {
                 boolean action=m.w.endLanding.active() || EndLanding.arriving(m.bot) || m.bot.isInWater() || m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
                     m.bot.blockPosition().distSqr(m.portal)<9) || m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
                     currentSite!=null && currentSite.level()==m.bot.level() && currentSite.near(m.bot.position(),.15);
-                if(k>0 && !action && ((m.bot.tickCount+m.slot)%2!=0 || System.nanoTime()>end)) {
+                boolean due=(m.bot.tickCount+m.slot)%2==0;
+                if(k>0 && !action && (!due || System.nanoTime()>end)) {
+                    if(due && waiting<0)waiting=index;
                     if(m.bot.tickCount-m.lastWork>2)m.bot.idle();
                     continue;
                 }
@@ -432,6 +438,9 @@ final class Crew implements AutoCloseable {
                 m.failed=true;m.bot.idle();
             }
         }
+        // Resume at the first helper deferred for time. Advancing by only
+        // one place every two ticks could leave a large team idle for seconds.
+        nextHelper=waiting>=0?waiting:n==0?0:(first+1)%n;
     }
 
     @Override public void close() {
@@ -803,7 +812,7 @@ final class Crew implements AutoCloseable {
         }
         boolean makeSpace() {
             int t=bot.tickCount;
-            if(bot.level().dimension()!=Level.NETHER || !bot.onGround() || bot.isOnFire() ||
+            if(bot.level().dimension()!=Level.NETHER || w.collectingPriority() || !bot.onGround() || bot.isOnFire() ||
                     bot.isUsingItem() || w.hands.digging!=null || w.bridge.busy() ||
                     t-w.combat.lastSwing<10 || bot.tickCount<spaceAt && waitingSpot==null)return false;
             if(waitingSpot==null || t>=spaceUntil) {

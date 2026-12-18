@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.1.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.2.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,13 +37,12 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## What runs automatically in 1.5.1
+## Speedruns in 1.5.2
 
-- Bots swim up for air and look for a bank they can climb. Check **J → Activity** to see where they’re headed.
-- Miners weigh digging speed against the drops they need. They can smelt Silk Touch iron ore and craft a spare pick for cobblestone. Runners try to keep two pack slots free for drops such as obsidian, blaze rods and ender pearls.
-- With **One inventory**, a nearby runner can finish an interrupted iron batch in the original loaded furnaces, saving ore and fuel.
-- With **One inventory**, one builder can use 10 obsidian and flint and steel to start the portal. In the Nether, runners can dig stairs down into a fortress. At 13 Eyes of Ender they head back to the portal.
-- Bots share a bridge off the End platform. Pack spare blocks such as cobblestone or Nether bricks before they enter. See the [speedrun guide](GUIDE.md#one-team-one-speedrun) for details.
+- Runners can drop surplus Nether bricks to collect blaze rods. They try the pickup as soon as the rod is in reach, before another miner can fill the slot. The team turns rods into blaze powder as it goes.
+- With structures enabled, nearby runners in a group share a Nether fortress location from Minecraft’s own search on the host. The world seed stays on the host. If the search fails, bots explore locally. They still have to walk, dig and bridge to reach the fortress.
+- A blocked runner tries a new approach after about 60 ticks without progress, even if teammates are picking up items. Bots steer more smoothly on tight steps and keep working on slow block breaks.
+- With **One inventory**, bots try to keep other miners’ picks in place when the hotbar fills up. They can use an Efficiency V iron pick with Silk Touch for fast digging and smelt the iron ore it collects. See the [speedrun guide](GUIDE.md#one-team-one-speedrun) for tool choices and teamwork.
 
 ## Call your bots over
 

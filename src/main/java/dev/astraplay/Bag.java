@@ -65,11 +65,7 @@ final class Bag {
         else {
             int sel=inv.getSelectedSlot();
             if(bot instanceof Avatar actor && actor.shared!=null) {
-                int free=-1;
-                for(int i=0;i<Inventory.SELECTION_SIZE;i++)if(!busy(i)){
-                    if(free<0 || i==sel)free=i;
-                    if(inv.getItem(i).isEmpty()){free=i;break;}
-                }
+                int free=actor.shared.swapSlot(actor);
                 if(free<0)return false;
                 inv.setSelectedSlot(sel=free);
             }
@@ -144,6 +140,23 @@ final class Bag {
     }
 
     boolean tool(BlockState state){return tool(state,false);}
+    // After a specialized break (e.g. obsidian), ready the faster tunnel
+    // pick again if it is already on the bar. Do not shuffle idle packs.
+    void readyPick() {
+        ItemStack held=bot.getMainHandItem();
+        if(!held.is(ItemTags.PICKAXES) || bot.isUsingItem())return;
+        var rock=Blocks.DEEPSLATE.defaultBlockState();
+        double speed=miningSpeed(held,rock);
+        int best=-1;
+        for(int i=0;i<Inventory.SELECTION_SIZE;i++) {
+            var stack=inv.getItem(i);
+            if(!stack.is(ItemTags.PICKAXES) || broken(stack))continue;
+            double v=miningSpeed(stack,rock);
+            if(v>speed){speed=v;best=i;}
+        }
+        if(best>=0)equip(best);
+    }
+
     boolean tool(BlockState state,boolean wantCobble) {
         boolean gravel=state.is(Blocks.GRAVEL);
         boolean ore=state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COAL_ORES);
@@ -160,6 +173,9 @@ final class Bag {
                 if(plain<0 && !stack.isDamageableItem())plain=i;
                 if(other<0)other=i;
             }
+            // Both raw iron and a Silk Touch iron ore block smelt to one ingot.
+            // A true Fortune drop still beats both. Silk Touch overrides Fortune.
+            if(rank<0 && state.is(BlockTags.IRON_ORES))rank=0;
             // Fortune never increases cobblestone drops.
             if(rock && rank>0)rank=0;
             double v=miningSpeed(stack,state);

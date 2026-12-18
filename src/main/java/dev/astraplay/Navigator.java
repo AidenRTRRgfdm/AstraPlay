@@ -144,7 +144,8 @@ final class Navigator {
         }
         if (bot.position().distanceToSqr(Vec3.atBottomCenterOf(goal)) <= stop*stop && stop>0.31 &&
                 (aim==null || visible(bot.position(),aim,goal))) return true;
-        if (bot.position().distanceToSqr(anchor)>0.38) {
+        Vec3 moved=bot.position().subtract(anchor);
+        if (moved.horizontalDistanceSqr()>.38 || (bot.onGround() || bot.isInWater()) && Math.abs(moved.y)>.62) {
             anchor=bot.position(); lastProgress=now; failures=0;
         } else if (now-lastProgress>22) {
             if (!route.isEmpty()) avoid.put(route.getFirst(),now+45);
@@ -164,11 +165,11 @@ final class Navigator {
         }
         if (route.isEmpty()) {
             Vec3 dif=Vec3.atBottomCenterOf(goal).subtract(bot.position());
-            if (aim==null && dif.horizontalDistance()<1.5 && Terrain.stand(bot.level(),goal) &&
+            if (aim==null && dif.horizontalDistance()<1.5 && dif.y>=-3 && dif.y<=1.1 && Terrain.stand(bot.level(),goal) &&
                     !bot.level().getBlockState(goal.below()).is(Blocks.NETHER_BRICK_FENCE) &&
                     dif.horizontalDistance()>Math.max(0.13,stop)) {
                 Drive.look(bot,Vec3.atBottomCenterOf(goal).add(0,1.3,0));
-                Drive.steer(bot,dif,Math.min(0.76,dif.horizontalDistance()*1.8),false,dif.y>0.53);
+                Drive.step(bot,dif,Math.min(0.76,dif.horizontalDistance()*1.8),dif.y>0.53 && bot.onGround());
             }
             return failures<4;
         }
@@ -177,10 +178,12 @@ final class Navigator {
         Vec3 delta=Vec3.atBottomCenterOf(next).subtract(bot.position());
         double d=delta.horizontalDistance();
         if (d>3.4) { nextPlan=0; return true; }
-        boolean jump=(delta.y>0.50 && d<1.65 || (aim==null && bot.horizontalCollision && delta.y>=-0.15)) && bot.onGround();
+        boolean jump=delta.y>0.50 && d<1.65 && bot.onGround();
         Drive.look(bot,Vec3.atBottomCenterOf(next).add(0,bot.getEyeHeight()-0.10,0));
         boolean sprint=aim==null && route.size()>2 && delta.y>=-0.1 && !bot.isInWater();
-        Drive.steer(bot,delta,route.size()>1?1:Math.min(0.95,Math.max(0.18,d*1.4)),sprint,jump);
+        double input=route.size()>1?1:Math.min(.95,Math.max(.18,d*1.4));
+        if(route.size()<=2 || jump || bot.horizontalCollision)Drive.step(bot,delta,input,jump);
+        else Drive.steer(bot,delta,input,sprint,jump);
         if(delta.y< -0.55 && bot.isInWater())Drive.submerge(bot);
         return true;
     }

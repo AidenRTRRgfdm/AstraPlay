@@ -1,11 +1,11 @@
-# AstraPlay 1.5.1
+# AstraPlay 1.5.2
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.1.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.2.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -70,7 +70,7 @@ New groups and Manhunts use **One inventory** automatically. Duels keep separate
 
 ### One inventory
 
-- Open any bot’s inventory or **All packs** to edit the shared slots. Each bot can select a different hotbar slot. Everyone sees the same items, including tools, enchantments and custom names. Consumable items are spent once.
+- Open any bot’s inventory or **All packs** to edit the shared slots. Each bot can select a different hotbar slot. When the hotbar is full, a bot bringing up an item tries to leave teammates’ selected tools in place. Everyone sees the same items, including tools, enchantments and custom names. Consumable items are spent once.
 - Each miner tracks its own uses of each shared pickaxe. For instance, if 100 bots each mine two stone blocks with one fresh stone pickaxe, each has 129 of 131 uses left. A worn pickaxe starts with its actual remaining uses. Once a bot runs out it can use a spare. Other miners can finish their own uses.
 - To check an individual bot, open **J → Edit bots**, click the group count, choose its name, open **Inventory** and hover over the cyan pane beside the armor slots. The normal item bar shows the most wear by any one miner, keeping one use until the last miner is done. Taking the tool out or unlinking gives you one physical pickaxe with that bar.
 - When you switch an existing group, the bots combine their items. Extra armor goes into storage. If everything cannot fit, the old mode stays active and nothing moves. Free some slots and try again.
@@ -93,7 +93,7 @@ With **Bots only** or **Bots + me**, each item stays in one real slot. The link 
 
 Runners try to keep two slots free. They combine partial stacks first, then drop clutter such as leaves or seeds and surplus building blocks at their feet. In **One inventory** the whole group shares those two slots. Bots ignore discarded stacks so you can pick them up. Check **J → Activity** to see what they dropped.
 
-Needed obsidian, blaze rods, blaze powder, ender pearls and Eyes of Ender get priority as soon as they’re within pickup range. A full pack can give up duplicate supplies such as extra logs. As a last resort, a pearl or eye can replace a spare stack of blaze rods or powder if at least 32 of that item remain. Bots keep building supplies in reserve and leave named items, equipment and your own inventory alone. If nothing can safely move, the drop stays on the ground.
+Needed obsidian, blaze rods, blaze powder, ender pearls and Eyes of Ender get priority as soon as they’re within pickup range. A full pack can give up duplicate supplies such as extra logs and stacks of Nether bricks. A runner at a drop tries to collect it as soon as the pickup delay ends. It gets a short retry if the shared pack is busy. If a rod disappears from the pack, check for blaze powder or Eyes of Ender. The team crafts both as it goes. As a last resort, a pearl or eye can replace a spare stack of blaze rods or powder if at least 32 of that item remain. Bots keep building supplies in reserve and leave named items, equipment and your own inventory alone. If nothing can safely move, the drop stays on the ground.
 
 ## Large groups
 
@@ -109,7 +109,7 @@ Choose **All Auto** to send everyone after the same goal. Open **J → Activity 
 
 Miners check below the block for lava and fire, including across air gaps. They can still harvest obsidian on a solid shelf over lava. Portal builders wait if a dropped item is in the way of a lava pour. Items can still burn if they bounce off a ledge or get swept into lava.
 
-For ordinary digging, an Efficiency V iron pick can beat a plain diamond pick. Bots still need a diamond or netherite pick for obsidian. For raw drops they prefer a suitable pick without Silk Touch and favor Fortune. For flint they can dig gravel by hand.
+Bots prefer an Efficiency V iron pick over a plain diamond pick for ordinary digging, gathering portal supports and mining iron they can smelt, even with Silk Touch. Where Fortune improves drops, a suitable Fortune pick without Silk Touch takes priority. Bots need a diamond or netherite pick for obsidian. For coal, diamonds or cobblestone they look for a suitable pick without Silk Touch. For flint they can dig gravel by hand.
 
 Bots can smelt iron ore blocks collected with Silk Touch, including deepslate iron ore. They can craft a backup pick without Silk Touch for cobblestone. With a suitable pick they can place and mine stored stone, coal ore or diamond ore to get the drops they need.
 
@@ -135,9 +135,10 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 
 * **Local** uses Java behavior rules, pathfinding and Minecraft's server ticks. Start with two or three helpers if you get lag. Try 12 chunks of render distance, 6 simulation distance and a 60 FPS cap. More groups and generated terrain cost more CPU and memory.
 * **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. It omits chat, player names, world seed and exact coordinates. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
-* Auto workers hand over supplies, use different targets and guard the portal builder. Once the frame lights and the leader heads in, helpers use the whole doorway together. They walk to it and wait for the normal portal timer. Distance and terrain can stagger arrivals. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A worker that stalls for about five seconds tries a new approach. Longer stalls can change the target. Slow block breaks and active smelting count as progress.
+* Auto workers hand over supplies, use different targets and guard the portal builder. Once the frame lights and the leader heads in, helpers use the whole doorway together. They walk to it and wait for the normal portal timer. Distance and terrain can stagger arrivals. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A blocked speedrunner tries a new approach after about 60 ticks of checking for progress. A teammate picking up items in **One inventory** leaves that timer running. Slow block breaks and active smelting still count as progress. Bots steer more smoothly on tight steps.
 * With 10 obsidian and flint and steel in **One inventory**, one builder gets priority to build the frame before anyone searches for lava. Otherwise runners can cast a frame at a large lava pool with water, support blocks and a dry bank, or mine obsidian with a diamond pick.
-* In the Nether, runners can dig stairs toward a fortress or spawner below them before chasing distant blazes. They can get around fences and bridge gaps of up to 12 blocks with enough supplies and a safe landing. They may mine player-built fortress walls. Once they have 13 Eyes of Ender, they head back to the portal.
+* With structure generation enabled, the host uses Minecraft’s built-in structure search and the world seed to locate a Nether fortress. Nearby runners in the same group share the result. Astra never receives the seed. If the search is unavailable or finds nothing, runners explore locally. A location gives them a direction, and terrain can still block the route.
+* In the Nether, runners walk, dig and bridge to reach the fortress. They can dig stairs toward a fortress or spawner below them before chasing distant blazes. They can get around fences and bridge gaps of up to 12 blocks with enough supplies and a safe landing. They may mine player-built fortress walls. Once they have 13 Eyes of Ender, they head back to the portal.
 * Bots swim up for air, look for a bank they can climb and resume their task on land. For short, straight crossings they can use a nearby empty boat or launch a regular boat from their pack. They leave it in the water when they get out. Keep boats you want left alone named or leashed.
 * Bots can open wooden doors and fence gates in their path. At iron doors they check for a reachable button or lever attached to the door or a neighbouring block. Complex redstone puzzles can still block a route.
 * In Manhunt, the lead hunter can race toward the dragon while the others pursue you. Each fallen hunter returns to its original camp after about five seconds if spawn space is safe. **Knockout** leaves the runner at one heart on a lethal hunter hit. Other damage can still kill you. **Survival death** uses normal death rules.
