@@ -74,6 +74,11 @@ public final class AstraClient implements ClientModInitializer {
         private int page,botPage;
         private java.util.List<AstraPlay.Group> games=java.util.List.of();
         private int hunters=2;
+        private java.util.List<String> huntFriends=java.util.List.of();
+        private java.util.List<String> runners=java.util.List.of();
+        private java.util.Set<String> pendingRunners;
+        private int runnerPage,runnerPages;
+        private String inviteIssue;
         private boolean links,skins;
         private int firstSkin,skinPage,awaitFirst,awaitCount;
         private String awaiting;
@@ -165,12 +170,32 @@ public final class AstraClient implements ClientModInitializer {
                 return;
             }
             if(hunt && !view.active() && !enable) {
+                huntFriends=AstraPlay.huntFriends();
+                var selectedRunners=pendingRunners==null?runners:pendingRunners;
+                String command=(ai?"ai ":"")+"manhunt "+hunters+
+                    (selectedRunners.isEmpty()?"":" with "+String.join(",",selectedRunners))+
+                    (lethal?" survival":"")+suffix();
+                inviteIssue=null;
+                if(!selectedRunners.isEmpty() && (!hosted || !huntFriends.containsAll(selectedRunners)))
+                    inviteIssue=pendingRunners==null?"A friend left. Edit the runner list.":"Click the names in red to remove offline friends.";
+                else if(("astra "+command).length()>255)inviteIssue="Too many names. Select fewer friends.";
+                if(pendingRunners!=null){runnerPicker();return;}
                 chooseCount(true);
+                boolean team=!runners.isEmpty();
                 add(12,130,135,19,"Link packs","",null,CYAN,this::linkSettings);
+                if(hosted || team){
+                    String choice=team?runnerLabel(runners.size()):huntFriends.isEmpty()?"No friends online":"Add friends";
+                    var picker=add(153,130,135,19,choice,"",null,inviteIssue!=null?CORAL:huntFriends.isEmpty()?MUTED:LILAC,()->{
+                        pendingRunners=new java.util.LinkedHashSet<>(runners);
+                        runnerPage=0;wheel=0;rebuildWidgets();
+                    });
+                    picker.active=team || !huntFriends.isEmpty();
+                    picker.chosen=team;
+                }
                 add(12,105,135,21,"Knockout","",null,CYAN,()->{lethal=false;rebuildWidgets();}).chosen=!lethal;
                 add(153,105,135,21,"Survival death","",null,CORAL,()->{lethal=true;rebuildWidgets();}).chosen=lethal;
-                add(12,192,135,25,"Start hunt","",null,CYAN,
-                    ()->prepare((ai?"ai ":"")+"manhunt "+hunters+(lethal?" survival":"")+suffix(),CreatorSkins.selected,hunters));
+                add(12,192,135,25,team?"Invite runners":"Start hunt","",null,inviteIssue==null?CYAN:MUTED,
+                    ()->prepare(command,CreatorSkins.selected,hunters)).active=inviteIssue==null;
                 add(153,192,135,25,"Back","",null,WHITE,()->{pendingLink=savedLink;hunt=false;rebuildWidgets();});
                 return;
             }
@@ -201,7 +226,10 @@ public final class AstraClient implements ClientModInitializer {
                 add(12,160,23,18,"-","",null,count>0?CYAN:MUTED,()->{count=Math.max(0,count-1);rebuildWidgets();}).active=count>0;
                 add(124,160,23,18,"+","",null,count<MAX?CYAN:MUTED,()->{count=Math.min(MAX,count+1);rebuildWidgets();}).active=count<MAX;
                 add(38,160,83,18,(runAll?"Runners  ":"Helpers  ")+count,"",null,CYAN,this::team);
-                add(153,160,135,18,"Manhunt","",null,CORAL,()->{savedLink=pendingLink;pendingLink=SupplyLink.Mode.OFF;hunt=true;rebuildWidgets();});
+                add(153,160,135,18,"Manhunt","",null,CORAL,()->{
+                    savedLink=pendingLink;pendingLink=SupplyLink.Mode.OFF;
+                    runners=java.util.List.of();pendingRunners=null;hunt=true;rebuildWidgets();
+                });
             } else {
                 add(12,95,135,23,view.paused()?"Resume":"Pause","",null,CYAN,()->send("pause"));
                 if(view.bots().isEmpty())add(153,95,135,23,"Toggle HUD","",null,LILAC,()->send("hud"));
@@ -294,6 +322,34 @@ public final class AstraClient implements ClientModInitializer {
                 else {pendingLink=selected;links=false;rebuildWidgets();}
             });
             add(153,192,135,25,"Back","",null,WHITE,()->{links=false;rebuildWidgets();});
+        }
+        private String runnerLabel(int n){return n==0?"Solo • Just you":"You + "+n+(n==1?" friend":" friends");}
+        private void runnerPicker(){
+            // Leave disconnected picks visible so joining or leaving never changes the selection.
+            var choices=new java.util.ArrayList<>(huntFriends);
+            for(String name:pendingRunners)if(!huntFriends.contains(name))choices.add(name);
+            runnerPages=Math.max(1,(choices.size()+7)/8);
+            runnerPage=Math.clamp(runnerPage,0,runnerPages-1);
+            add(12,49,135,21,"Solo","",null,CYAN,()->{
+                pendingRunners.clear();rebuildWidgets();
+            }).chosen=pendingRunners.isEmpty();
+            add(153,49,135,21,"Select all","",null,huntFriends.isEmpty()?MUTED:LILAC,()->{
+                pendingRunners.clear();pendingRunners.addAll(huntFriends);rebuildWidgets();
+            }).active=!huntFriends.isEmpty();
+            for(int i=0;i<8 && runnerPage*8+i<choices.size();i++){
+                String name=choices.get(runnerPage*8+i);
+                boolean picked=pendingRunners.contains(name);
+                add(12+(i%2)*141,74+(i/2)*22,135,19,name,"",null,!huntFriends.contains(name)?CORAL:picked?CYAN:WHITE,()->{
+                    if(!pendingRunners.remove(name))pendingRunners.add(name);
+                    rebuildWidgets();
+                }).chosen=picked;
+            }
+            add(12,194,64,23,"Prev","",null,runnerPage>0?CYAN:MUTED,()->{runnerPage--;rebuildWidgets();}).active=runnerPage>0;
+            add(82,194,64,23,"Next","",null,runnerPage+1<runnerPages?CYAN:MUTED,()->{runnerPage++;rebuildWidgets();}).active=runnerPage+1<runnerPages;
+            add(153,194,64,23,"Done","",null,inviteIssue==null?CYAN:MUTED,()->{
+                runners=java.util.List.copyOf(pendingRunners);pendingRunners=null;rebuildWidgets();
+            }).active=inviteIssue==null;
+            add(223,194,65,23,"Back","",null,WHITE,()->{pendingRunners=null;rebuildWidgets();});
         }
         private void setCount(boolean hunting,int n) {
             if(hunting)hunters=Math.clamp(n,1,MAX);
@@ -463,14 +519,15 @@ public final class AstraClient implements ClientModInitializer {
         private void activity(){showLog(false,false);}
         private double wheel;
         @Override public boolean mouseScrolled(double mx,double my,double dx,double dy){
-            if(links || !packs && !log && !skins || dy==0)return super.mouseScrolled(mx,my,dx,dy);
+            if(links || !packs && !log && !skins && pendingRunners==null || dy==0)return super.mouseScrolled(mx,my,dx,dy);
             // Accumulate small trackpad deltas to avoid skipping several pages.
             if(dy*wheel<0)wheel=0;
             wheel+=dy;
             if(Math.abs(wheel)<1)return true;
             int step=wheel>0?-1:1;
             wheel=0;
-            if(skins)skinPage=Math.clamp(skinPage+step,0,skinPages()-1);
+            if(pendingRunners!=null)runnerPage=Math.clamp(runnerPage+step,0,runnerPages-1);
+            else if(skins)skinPage=Math.clamp(skinPage+step,0,skinPages()-1);
             else if(packs)botPage=Math.clamp(botPage+step,0,Math.max(0,(view.bots().size()-1)/PER_PAGE));
             else scroll=Math.clamp(scroll+step*pageSize(),0,lastPage());
             rebuildWidgets();return true;
@@ -526,6 +583,10 @@ public final class AstraClient implements ClientModInitializer {
                 return;
             }
             var roster=AstraPlay.groups();
+            // Refresh the list as friends join and leave without clearing player choices.
+            if(hunt && !view.active() && !links && !enable && !huntFriends.equals(AstraPlay.huntFriends())){
+                rebuildWidgets();return;
+            }
             if(adding && !roster.isEmpty())return;
             if(roster.isEmpty())groups=adding=false;
             var next=AstraPlay.view();
@@ -543,7 +604,7 @@ public final class AstraClient implements ClientModInitializer {
             if(!changed)for(int i=0;i<view.bots().size();i++)
                 if(!next.bots().get(i).id().equals(view.bots().get(i).id())){changed=true;break;}
             if(changed) {
-                if(view.active() && !next.active()){crew=false;edit=false;hunt=false;friends=false;links=false;packs=false;pendingLink=SupplyLink.Mode.OFF;}
+                if(view.active() && !next.active()){crew=false;edit=false;hunt=false;friends=false;links=false;packs=false;pendingRunners=null;pendingLink=SupplyLink.Mode.OFF;}
                 if(edit && target<view.bots().size()) {
                     var id=view.bots().get(target).id();
                     target=0;
@@ -584,6 +645,7 @@ public final class AstraClient implements ClientModInitializer {
             g.fill(x+25,y+8,x+28,y+11,LILAC);
             g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
             String top=skins || awaiting!=null?"Bot skins":links?"Link packs":groups?"Groups":adding && !hunt && !crew?"New group":edit?"Edit bots":packs?"Inventory":log?"Activity":crew?"Team":view.active()?view.mode():hunt?"Manhunt":hosted?"Hosting":"Single-player";
+            if(hunt && !view.active() && !enable && pendingRunners!=null)top="Manhunt runners";
             if(games.size()>1 && !groups && !adding && view.active() && !edit && !packs && !crew && !log && !links){
                 for(var game:games)if(game.selected())top="G"+game.id()+" • "+top;
             }
@@ -597,9 +659,9 @@ public final class AstraClient implements ClientModInitializer {
                 line(g,"Missing skins use the default Minecraft look.",13,113,MUTED,274);
                 line(g,"Start now to skip the wait.",13,130,MUTED,274);
             } else if(skins){
-                String batch=(skinPage==0?"Creators":"DonutSMP media")+"  "+(skinPage+1)+" / "+skinPages();
+                String batch=CreatorSkins.NAMES.size()+" names • Page "+(skinPage+1)+"/"+skinPages();
                 int right=287-font.width(batch);
-                line(g,firstSkin<0?"Choose first • Skin downloads":"First • "+CreatorSkins.name(firstSkin,0)+"_Bot",
+                line(g,firstSkin<0?"Astra names • Varied skins":"First • "+CreatorSkins.name(firstSkin,0)+"_Bot",
                         13,59,firstSkin<0?MUTED:CYAN,right-18);
                 line(g,batch,right,59,LILAC,138);
             } else if(links){
@@ -674,19 +736,29 @@ public final class AstraClient implements ClientModInitializer {
                 for(int i=scroll;i<Math.min(entries.size(),scroll+pageSize());i++) {
                     line(g,entries.get(i),13,row+4,(i-scroll)%2==0?WHITE:MUTED,274);row+=14;
                 }
+            } else if(hunt && !view.active() && !enable && pendingRunners!=null){
+                line(g,runnerLabel(pendingRunners.size()),13,35,CYAN,185);
+                String page="Page "+(runnerPage+1)+" / "+runnerPages;
+                line(g,page,287-font.width(page),35,MUTED,86);
+                line(g,"Click names to add or remove friends.",13,165,WHITE,274);
+                line(g,inviteIssue==null?"Each friend accepts in chat.":inviteIssue,13,177,inviteIssue==null?LILAC:CORAL,274);
             } else if(hunt && !view.active() && !enable) {
-                line(g,"Hunters     /     "+(ai?"GPT-6.3 Astra":"Local play"),13,37,CYAN,274);
+                boolean team=!runners.isEmpty();
+                line(g,"Hunters • "+(ai?"GPT-6.3 Astra":"Local"),13,37,CYAN,140);
                 String total=hunters+" / "+MAX;
                 line(g,total,150-font.width(total)/2,84,WHITE,68);
-                line(g,pendingLink.label,157,135,CYAN,130);
-                line(g,"Move 2 blocks or hit a hunter to start.",13,152,WHITE,274);
+                if(hosted || team)line(g,"Packs • "+pendingLink.label,157,37,CYAN,130);
+                else line(g,pendingLink.label,157,135,CYAN,130);
+                line(g,team?"Any runner can move 2 blocks or hit a hunter.":"Move 2 blocks or hit a hunter to start.",13,152,WHITE,274);
                 line(g,lethal?"Normal death rules apply.":"Lethal hunter hits leave you at 1 heart.",13,164,lethal?CORAL:CYAN,274);
-                line(g,hunters>10?"Spawns in batches. Large hunts can cause lag.":"Real world changes. Other damage can kill.",13,176,0xffffcc8c,274);
+                if(inviteIssue!=null)line(g,inviteIssue,13,176,CORAL,274);
+                else if(team)line(g,"Each friend accepts in chat.",13,176,LILAC,274);
+                else line(g,hunters>10?"Spawns in batches. Large hunts can cause lag.":"Real world changes. Other damage can kill.",13,176,0xffffcc8c,274);
             } else if(enable) {
                 line(g,"Play with friends",13,43,WHITE,275);
                 line(g,"You are hosting this world.",13,61,CYAN,275);
-                line(g,"Only you can start a bot or take over your",13,78,MUTED,275);
-                line(g,"own character. Friends must accept a duel.",13,91,MUTED,275);
+                line(g,"Only you can start bots or control your player.",13,78,MUTED,275);
+                line(g,"Friends accept duel and Manhunt invites in chat.",13,91,MUTED,275);
                 line(g,"Use /astra share off to disable hosting mode.",13,109,MUTED,275);
                 line(g,"Runs change terrain and use real items.",13,168,0xffffcc8c,275);
             } else if(friends && !view.active()) {
