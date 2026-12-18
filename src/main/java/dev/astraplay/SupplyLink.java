@@ -20,7 +20,7 @@ import net.minecraft.world.level.GameType;
  */
 final class SupplyLink {
     enum Mode {
-        OFF("Separate","off"), BOTS("Bots only","bots"), ALL("Bots + me","all");
+        OFF("Separate","off"), BOTS("Bots only","bots"), ALL("Bots + me","all"), FULL("One inventory","full");
         final String label,verb;
         Mode(String label,String verb){this.label=label;this.verb=verb;}
     }
@@ -41,6 +41,17 @@ final class SupplyLink {
         Items.DIORITE,Items.SAND,Items.SANDSTONE,Items.GOLD_INGOT,Items.RAW_GOLD,Items.GOLD_NUGGET);
     private final Session group;
     private Mode mode=Mode.OFF;
+    private FullInventory full;
+    private Gear.Mode sharedGear=Gear.Mode.AUTO;
+
+    void joined(Avatar bot,Gear gear) {
+        if(full==null)return;
+        full.attach(bot);gear.mode=sharedGear;
+    }
+    void gear(Gear.Mode mode) {
+        sharedGear=mode;
+        for(var bot:group.actors())if(bot instanceof Avatar a && a.shared==full)group.gear(bot).mode=mode;
+    }
     private final List<Source> index=new ArrayList<>();
     private int indexedAt=Integer.MIN_VALUE;
     private int spent;
@@ -55,6 +66,24 @@ final class SupplyLink {
         }
         if(value==Mode.ALL && AstraPlay.otherPack(group)){
             group.message("Disconnect your backpack from the other group first.");return;
+        }
+        if(value!=mode && (value==Mode.FULL || mode==Mode.FULL)) {
+            if(group.owner.containerMenu instanceof PackWindow window && window.belongs(group)) {
+                group.message("Close the bot inventory before changing its link.");return;
+            }
+            if(value==Mode.FULL) {
+                var actors=group.actors().stream().filter(p->p instanceof Avatar a && !a.practice && a.isAlive() && !a.isRemoved())
+                    .map(Avatar.class::cast).toList();
+                var pack=new FullInventory();
+                if(!pack.merge(actors)) {
+                    group.message("Not enough space for one inventory. Free some slots first. Nothing moved.");return;
+                }
+                full=pack;
+                gear(actors.isEmpty()?Gear.Mode.AUTO:group.gear(actors.getFirst()).mode);
+            } else {
+                full.unlink(group.a);full=null;
+            }
+            group.afterPack();
         }
         mode=value;dirty();
         group.message("Inventories • "+mode.label);
@@ -103,7 +132,7 @@ final class SupplyLink {
         indexedAt=now;
     }
     int count(Bag bag,Predicate<ItemStack> wanted){
-        if(!includes(bag.bot))return 0;
+        if(full!=null || !includes(bag.bot))return 0;
         ensureIndex();
         int total=0;
         for(var s:index)if(s.inventory()!=bag.inv && !s.item().isEmpty() && wanted.test(s.item()) && usable(s))
@@ -111,7 +140,7 @@ final class SupplyLink {
         return total;
     }
     Source match(Bag bag,Predicate<ItemStack> wanted,Map<Source,Integer> held) {
-        if(!includes(bag.bot))return null;
+        if(full!=null || !includes(bag.bot))return null;
         ensureIndex();
         for(var s:index){
             if(s.inventory()==bag.inv || s.item().isEmpty() || !wanted.test(s.item()) || !usable(s))continue;
@@ -205,7 +234,7 @@ final class SupplyLink {
 
     // Never fill the host's free slots with the bots' overflow.
     boolean store(Bag from,int slot){
-        if(!includes(from.bot))return false;
+        if(full!=null || !includes(from.bot))return false;
         ItemStack stack=from.inv.getItem(slot);
         if(stack.isEmpty() || from.bot.isUsingItem() && from.bot.getUseItem().is(Items.BOW) && stack.is(Items.ARROW))return false;
         var move=new StackMove(from.inv,slot);

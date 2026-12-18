@@ -86,7 +86,7 @@ final class Manhunt implements AutoCloseable {
         Avatar a=new Avatar(base,s.appearance(s.name("Hunter_"+slot),slot-1),spot,false);a.helper=true;
         var hunter=new Hunter(slot,a,new Runner(new Worker(a)));
         party.add(hunter);
-        a.join();a.look(s.owner.getEyePosition());
+        s.supplies.joined(a,hunter.w.gear);a.join();a.look(s.owner.getEyePosition());
     }
     private void admitBatch(){
         if(arrivals==null)return;
@@ -329,7 +329,7 @@ final class Manhunt implements AutoCloseable {
             fresh.helper=true;
             var mode=w.gear.mode;
             actor=fresh;w=new Worker(fresh);w.bag.link=s.supplies;w.gear.mode=mode;runner=new Runner(w);
-            actor.join();returnAt=0;missed=0;racing=false;contactAt=elapsed;
+            s.supplies.joined(actor,w.gear);actor.join();returnAt=0;missed=0;racing=false;contactAt=elapsed;
 
             AstraPlay.note(actor.getPlainTextName()+" returned to camp");
         }

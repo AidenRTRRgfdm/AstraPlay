@@ -350,7 +350,7 @@ public final class AstraPlay implements ModInitializer {
     private static void linkOptions(com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack,?> arg,
             Session.Mode mode,boolean ai,boolean self,boolean lethal,Crew.Job job) {
         arg.executes(groupLaunch(mode,ai,self,lethal,job,SupplyLink.Mode.OFF));
-        for(var choice:List.of(SupplyLink.Mode.BOTS,SupplyLink.Mode.ALL))
+        for(var choice:List.of(SupplyLink.Mode.BOTS,SupplyLink.Mode.ALL,SupplyLink.Mode.FULL))
             arg.then(Commands.literal(choice.verb).executes(groupLaunch(mode,ai,self,lethal,job,choice)));
     }
 
@@ -373,9 +373,9 @@ public final class AstraPlay implements ModInitializer {
         boolean lethal=next<args.length && args[next].equals("survival");
         if(lethal)next++;
         SupplyLink.Mode link=SupplyLink.Mode.OFF;
-        for(var option:List.of(SupplyLink.Mode.ALL,SupplyLink.Mode.BOTS))
+        for(var option:List.of(SupplyLink.Mode.ALL,SupplyLink.Mode.BOTS,SupplyLink.Mode.FULL))
             if(next<args.length && args[next].equals(option.verb)){link=option;next++;break;}
-        if(next!=args.length)return error(c.getSource(),"Use /astra manhunt 4 with Alex,Steve [survival] [bots|all]");
+        if(next!=args.length)return error(c.getSource(),"Use /astra manhunt 4 with Alex,Steve [survival] [bots|all|full]");
         return invite(c,ai,args[0],new HuntOptions(IntegerArgumentType.getInteger(c,"hunters"),lethal,link));
     }
     private static void modes(LiteralArgumentBuilder<CommandSourceStack> root,boolean ai) {

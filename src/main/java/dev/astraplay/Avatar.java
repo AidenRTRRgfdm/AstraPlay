@@ -23,6 +23,15 @@ import net.minecraft.world.phys.Vec3;
 
 /** A server-simulated player. No real account, login, remote socket or client input. */
 final class Avatar extends ServerPlayer {
+    FullInventory shared;
+    void bind(FullInventory pack,net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> items,
+              java.util.EnumMap<net.minecraft.world.entity.EquipmentSlot,net.minecraft.world.item.ItemStack> worn) {
+        stopUsingItem();
+        ((FullInventory.Storage)getInventory()).astraplay$storage(items);
+        ((FullInventory.Equipment)equipment).astraplay$equipment(worn);
+        shared=pack;
+        getInventory().setChanged();
+    }
     final boolean practice;
     final CreatorSkins.Appearance appearance;
 
@@ -109,6 +118,7 @@ final class Avatar extends ServerPlayer {
     void retire() {
         if (retired) return;
         retired = true;onCollect=null;
+        if(shared!=null)shared.leave(this);
         stopUsingItem();
         stopRiding();
         if (practice) {
@@ -145,6 +155,7 @@ final class Avatar extends ServerPlayer {
     }
 
     @Override protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
+        if(shared!=null)shared.leave(this);
         if (!practice) super.dropAllDeathLoot(level, source);
     }
 

@@ -211,7 +211,7 @@ final class Session implements AutoCloseable {
                 friend!=null?" vs "+(int)Math.ceil(friend.getHealth())+" HP":mode==Mode.DUEL?" • "+first.combat.hits+" hits":mode==Mode.RUN?" • "+first.hands.mined+" blocks":"");
     }
 
-    private Gear gear(ServerPlayer actor) {
+    Gear gear(ServerPlayer actor) {
         if(hunt!=null)return hunt.gear(actor);
         if(actor==a)return first.gear;
         if(b!=null && b==actor)return second.gear;
@@ -221,6 +221,10 @@ final class Session implements AutoCloseable {
         Gear gear=gear(actor);
         if(gear==null || actor!=a && !hasBot(actor) || mode==Gear.Mode.FULL && !(actor==a && runner!=null || team!=null && team.runner(actor))) {
             message("Full gear is for the speedrunner.");return;
+        }
+        if(supplies.mode()==SupplyLink.Mode.FULL && actor instanceof Avatar){
+            supplies.gear(mode);
+            message("One inventory • Armor "+mode.name().toLowerCase(Locale.ROOT));return;
         }
         gear.mode=mode;
         message((actor==owner?"You":actor.getPlainTextName())+" • Armor "+mode.name().toLowerCase(Locale.ROOT));
