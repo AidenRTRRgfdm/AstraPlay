@@ -62,6 +62,7 @@ final class Session implements AutoCloseable {
     private int overrideUntil;
     private Combat.Stance override;
     private String order="";
+    GoalTask task;
     Worker first;
     final Worker second;
     Runner runner;
@@ -271,13 +272,73 @@ final class Session implements AutoCloseable {
     boolean duelPair(ServerPlayer one,ServerPlayer two) {
         return mode.duel() && ((one==a && two==opponent()) || (two==a && one==opponent()));
     }
-    void order(Runner.Goal goal) {
-        if(runner==null){message("Goals are available during speedruns.");return;}
-        runner.goal(goal,600);order=goal.name().toLowerCase(Locale.ROOT).replace('_',' ');
-        overrideUntil=a.tickCount+600;
-        message("Run goal • "+order);
+    private void endTask() {
+        if(task==null)return;
+        task=null;
+        first.reset();
+        first.recovery.clear();
+        first.combat.release();
+        Drive.idle(a);
+    }
+    private void resetOrder(boolean cancelPlanner) {
+        if(cancelPlanner && pilot!=null)pilot.clearGoal();
+        endTask();
+        override=null;overrideUntil=0;order="";
+        first.combat.stance=Combat.Stance.BALANCED;
+        if(runner!=null)runner.goal(Runner.Goal.PROGRESS,0);
+    }
+    private boolean reject(String reason){message(reason);return false;}
+
+    boolean prompt(String text) {
+        String line=text.strip();
+        if(line.equalsIgnoreCase("ai") || line.regionMatches(true,0,"ai ",0,3)) {
+            if(pilot==null)return reject("This group is Local. Start a GPT-6.3 Astra group to send an AI goal.");
+            if(line.length()<=3)return reject("Add a strategy after ai. Only that text goes to Astra with the game summary.");
+            String error=pilot.requestGoal(line.substring(3));
+            if(error!=null)return reject(error);
+            resetOrder(false);
+            message("Astra goal queued for the next decision • see J → Activity → Astra plans");
+            return true;
+        }
+        GoalPrompt g=GoalPrompt.parse(line);
+        if(g==null)return reject("Try one goal like get 8 logs or explore north. Press Tab for more.");
+        switch(g.kind()) {
+            case STATUS -> {message(label()+" • "+brain()+" • "+activity());return true;}
+            case CLEAR -> {resetOrder(true);message("Goal cleared • "+label());return true;}
+            case RUSH,COUNTER,FLANK,BALANCED,RETREAT -> {tactic(Combat.Stance.valueOf(g.kind().name()));return true;}
+            default -> {}
+        }
+        if(mode.duel())return reject("Try a duel stance like rush, flank or counter.");
+        if(g.kind()==GoalPrompt.Kind.PROGRESS && runner==null)
+            return reject("Start Speedrun or Manhunt to beat the game.");
+        // Keep the five original speedrun shortcuts, including Manhunt's
+        // chase priority. Custom actions never replace a chase or a duel.
+        if(runner!=null) {
+            Runner.Goal legacy=switch(line.toLowerCase(Locale.ROOT)) {
+                case "stock_wood" -> Runner.Goal.STOCK_WOOD;
+                case "forage" -> Runner.Goal.FORAGE;
+                case "scout" -> Runner.Goal.SCOUT;
+                case "defend" -> Runner.Goal.DEFEND;
+                default -> g.kind()==GoalPrompt.Kind.PROGRESS?Runner.Goal.PROGRESS:null;
+            };
+            if(legacy!=null) {
+                resetOrder(true);
+                runner.goal(legacy,600);order=legacy.name().toLowerCase(Locale.ROOT).replace('_',' ');
+                overrideUntil=a.tickCount+600;
+                message("Run goal • "+order);return true;
+            }
+        }
+        if(hunt!=null)return reject("In Manhunt use progress, stock_wood, scout, forage, defend or a stance.");
+        String error=GoalTask.problem(this,g);
+        if(error!=null)return reject(error);
+        resetOrder(true);
+        first.reset();first.recovery.clear();
+        task=new GoalTask(this,g);
+        message((self?"Your goal":"Leader goal")+" • "+task.label()+(paused?" • paused":"")+" • /astra goal clear to cancel");
+        return true;
     }
     void tactic(Combat.Stance value) {
+        resetOrder(true);
         override=value;overrideUntil=a.tickCount+600;
         order=value.name().toLowerCase(Locale.ROOT);
         message("Combat stance • "+order);
@@ -320,6 +381,7 @@ final class Session implements AutoCloseable {
     }
     String brain() {
         String status=pilot==null?"Local":pilot.status();
+        if(task!=null)return "Goal • "+task.label();
         return a.tickCount<overrideUntil?"Order • "+order+" / "+status:status;
     }
     String clock() {return String.format(Locale.ROOT,"%02d:%02d",gameTicks/1200,gameTicks/20%60);}
@@ -413,6 +475,8 @@ final class Session implements AutoCloseable {
     }
 
     void changeLead(Worker worker,Runner route) {
+        if(pilot!=null && pilot.hasGoal())pilot.clearGoal();
+        task=null;
         a=worker.bot;first=worker;runner=route;
         first.bag.link=supplies;supplies.dirty();
         announce=route==null?0:route.best;
@@ -463,7 +527,7 @@ final class Session implements AutoCloseable {
         if(self)Drive.idle(a);
         LivingEntity opponent=opponent();
         if(override!=null && a.tickCount>=overrideUntil){override=null;first.combat.stance=Combat.Stance.BALANCED;}
-        if(pilot!=null && a.isAlive() && a.tickCount>=overrideUntil)pilot.tick(mode.name(),first,runner,opponent!=null && a.level()==opponent.level()?opponent:null);
+        if(pilot!=null && task==null && a.isAlive() && a.tickCount>=overrideUntil)pilot.tick(mode.name(),first,runner,opponent!=null && a.level()==opponent.level()?opponent:null);
         if(pilot!=null && !pilot.status().equals(lastBrain)) {
             lastBrain=pilot.status();
             if(lastBrain.startsWith("Local"))message("Astra unavailable • "+lastBrain+" • using local play");
@@ -483,7 +547,10 @@ final class Session implements AutoCloseable {
             roundCountdown--;
         } else {
             gameTicks++;
-            if(mode.duel()) {
+            if(task!=null) {
+                String result=followGate!=null?"Goal stopped • following you through the portal":task.tick(this);
+                if(result!=null){endTask();message(result+" • "+label());}
+            } else if(mode.duel()) {
                 first.begin();
                 if(!first.swimToward(opponent.blockPosition())){
                     first.combat.fight(opponent);first.action=first.combat.action;
@@ -502,6 +569,14 @@ final class Session implements AutoCloseable {
         return !ended();
     }
 
+    boolean guardOwner() {
+        Mob target=owner.level().getEntitiesOfClass(Mob.class,owner.getBoundingBox().inflate(10),
+            m->m.isAlive() && m instanceof Enemy && (m.getTarget()==owner || m.getTarget()==a) && a.hasLineOfSight(m))
+                .stream().min(java.util.Comparator.comparingDouble(m->a.distanceToSqr(m))).orElse(null);
+        if(target!=null) {first.combat.fight(target);first.action="Guarding";return true;}
+        return false;
+    }
+
     private void follow() {
         first.begin();
         if(first.swimToward(followGate!=null?followGate.first():self?null:owner.blockPosition()))return;
@@ -510,10 +585,7 @@ final class Session implements AutoCloseable {
             PortalTransit.approach(first,followGate.first(),false);
             return;
         }
-        Mob target=owner.level().getEntitiesOfClass(Mob.class,owner.getBoundingBox().inflate(10),
-            m->m.isAlive() && m instanceof Enemy && (m.getTarget()==owner || m.getTarget()==a) && a.hasLineOfSight(m))
-                .stream().min(java.util.Comparator.comparingDouble(m->a.distanceToSqr(m))).orElse(null);
-        if(target!=null) {first.combat.fight(target);first.action="Guarding";return;}
+        if(guardOwner())return;
         first.combat.release();
         if(first.gear.nearby())return;
         if(first.bag.eat()) {first.action="Eating";return;}

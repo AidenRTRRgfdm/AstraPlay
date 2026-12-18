@@ -199,10 +199,24 @@ public final class AstraPlay implements ModInitializer {
                 s.message(s.label()+" • "+s.activity()+" • "+s.stats());
                 s.message(s.brain()+" • "+s.a.level().dimension().identifier().getPath()+" • "+s.a.blockPosition().toShortString());
             })));
-            var goal=Commands.literal("goal").requires(AstraPlay::host);
-            for(Runner.Goal g:Runner.Goal.values())goal.then(Commands.literal(g.name().toLowerCase(Locale.ROOT))
-                    .executes(c->fromHost(c)?control(c.getSource(),s->s.order(g)):0));
-            root.then(goal);
+            root.then(Commands.literal("goal").requires(AstraPlay::host)
+                .executes(c->{
+                    if(!fromHost(c))return 0;
+                    if(current==null)return error(c.getSource(),"Start a group with J first.");
+                    c.getSource().sendSystemMessage(prefix().append(Component.literal("Click to type a goal • try get 8 logs")
+                        .withStyle(s->s.withColor(ChatFormatting.AQUA).withClickEvent(new ClickEvent.SuggestCommand("/astra goal ")))));
+                    return 1;
+                })
+                .then(Commands.argument("prompt",StringArgumentType.greedyString())
+                    .suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(
+                        GoalTask.examples(current),b))
+                    .executes(c->{
+                        if(!fromHost(c))return 0;
+                        if(current==null)return error(c.getSource(),"Start a group with J first.");
+                        boolean ok=current.prompt(StringArgumentType.getString(c,"prompt"));
+                        refresh();
+                        return ok?1:0;
+                    })));
             var stance=Commands.literal("stance").requires(AstraPlay::host);
             for(Combat.Stance st:Combat.Stance.values())stance.then(Commands.literal(st.name().toLowerCase(Locale.ROOT))
                     .executes(c->fromHost(c)?control(c.getSource(),s->s.tactic(st)):0));
