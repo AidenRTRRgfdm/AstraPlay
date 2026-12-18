@@ -1,5 +1,6 @@
 package dev.astraplay;
 
+import dev.astraplay.GoalPrompt.Kind;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,6 +98,41 @@ public final class PlatformCheck {
             catch(RuntimeException expected){}
         }
     }
+    private static void expectGoal(GoalPrompt expected,String... prompts){
+        for(String text:prompts){
+            var actual=GoalPrompt.parse(text);
+            check(expected.equals(actual),"goal '"+text+"': expected "+expected+", got "+actual);
+        }
+    }
+    private static void goals(){
+        expectGoal(new GoalPrompt(Kind.PROGRESS,0,-1,0,0,0),"progress","beat the game","speedrun");
+        expectGoal(new GoalPrompt(Kind.SCOUT,0,-1,0,0,0),"scout","explore");
+        expectGoal(new GoalPrompt(Kind.DEFEND,0,-1,0,0,0),"defend","protect me");
+        expectGoal(new GoalPrompt(Kind.FOLLOW,0,-1,0,0,0),"follow me","come here");
+        expectGoal(new GoalPrompt(Kind.WOOD,3,-1,0,0,0),"stock_wood","get wood");
+        expectGoal(new GoalPrompt(Kind.WOOD,10,-1,0,0,0),"get 10 logs"," Could you please GET me  ten logs? ");
+        expectGoal(new GoalPrompt(Kind.WOOD,5,-1,0,0,0),"chop down 5 trees");
+        expectGoal(new GoalPrompt(Kind.FOOD,4,-1,0,0,0),"forage","find food");
+        expectGoal(new GoalPrompt(Kind.IRON,3,-1,0,0,0),"mine 3 iron","get raw iron");
+        expectGoal(new GoalPrompt(Kind.STONE,16,-1,0,0,0),"mine stone","get cobblestone");
+        expectGoal(new GoalPrompt(Kind.STONE,64,-1,0,0,0),"gather 64 cobble, please!");
+        expectGoal(new GoalPrompt(Kind.DIAMONDS,3,-1,0,0,0),"find diamonds");
+        expectGoal(new GoalPrompt(Kind.DIAMONDS,1,-1,0,0,0),"mine a diamond","mine 1 diamond ore");
+        for(Kind kind:List.of(Kind.BALANCED,Kind.RUSH,Kind.COUNTER,Kind.FLANK,Kind.RETREAT,Kind.CLEAR,Kind.STATUS))
+            expectGoal(new GoalPrompt(kind,0,-1,0,0,0),kind.name());
+        var directions=List.of("south","south-east","east","ne","north","north west","w","southwest");
+        for(int i=0;i<directions.size();i++)
+            expectGoal(new GoalPrompt(Kind.SCOUT,0,i,0,0,0),"explore "+directions.get(i));
+        expectGoal(new GoalPrompt(Kind.GO,0,-1,100,64,-30),"go to 100 64 -30","walk to 100, 64, -30","goto +100,64,-30");
+        check(GoalPrompt.parse(null)==null,"null prompt");
+        for(String bad:List.of("","  ","do not mine iron","don't get 3 logs","mine iron and get wood",
+                "scout then defend","go north or south","/kill @a","get wood; /kill @a","get\nwood",
+                "get 0 logs","mine -3 iron","get 65 logs","mine 2.5 diamonds","get 99999999999 stone",
+                "mine food","chop down iron","get oak logs","build a castle","go to 1 2","go to 1 2 3 4",
+                "go to ~ ~ ~","go to 1 2.5 3","go to -30000000 64 0","go to 0 0 30000000",
+                "go to 0 2032 0","go to 0 -2033 0","go to 999999999999 0 0"," ".repeat(256)+"scout"))
+            check(GoalPrompt.parse(bad)==null,"invalid goal accepted: "+bad);
+    }
     private static void cli(Path root)throws Exception{
         if(!"true".equals(System.getenv("ASTRAPLAY_TEST_CLI")))return;
         Path exe=CodexInstallation.executable();
@@ -120,6 +156,7 @@ public final class PlatformCheck {
             paths(temp);
             profiles();
             plans();
+            goals();
             cli(temp);
             System.out.println("Platform checks passed on "+System.getProperty("os.name")+" / "+System.getProperty("os.arch"));
         } finally{

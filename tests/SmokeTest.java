@@ -910,6 +910,61 @@ public class SmokeTest {
         h.succeed();
     }
 
+    @GameTest(maxTicks=260,skyAccess=true)
+    public void promptGoals(GameTestHelper h){
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-90);
+        var floor=BlockPos.betweenClosed(camp.offset(-3,-1,-4),camp.offset(8,-1,3));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"PromptHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(92,host,Session.Mode.FOLLOW,false,false,null);
+        game.keepOnClose();
+        var goal=camp.east(5);
+        var log=goal.east();
+        Runnable close=()->{
+            game.close();host.getTextFilter().leave();
+            world.setBlock(log,Blocks.AIR.defaultBlockState(),18);
+            for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+        };
+        try {
+            if(!game.prompt("go to "+goal.getX()+" "+goal.getY()+" "+goal.getZ()) || game.task==null)
+                h.fail("Coordinate goal rejected");
+            var walking=game.task;
+            if(!game.prompt("status") || game.prompt("do not get wood") || game.prompt("ai explore north") ||
+                    game.prompt("go to 1 "+(world.getMaxY()+1)+" 2") || game.task!=walking)
+                h.fail("Status or rejected instruction replaced the current goal");
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        int[] phase={0};
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            try {
+                if(!game.tick())h.fail("Session ended during goal "+phase[0]);
+                if(h.getTick()>245)h.fail("Goal stalled at phase "+phase[0]+" • "+game.activity()+" • "+game.a.blockPosition());
+                if(game.task!=null)return;
+                if(phase[0]==0){
+                    if(game.a.position().distanceTo(Vec3.atBottomCenterOf(goal))>2)h.fail("Walk ended too far from the target");
+                    world.setBlockAndUpdate(log,Blocks.OAK_LOG.defaultBlockState());
+                    game.first.bag.give(new ItemStack(Items.OAK_LOG));
+                    if(!game.prompt("please get 1 log") || game.task==null)h.fail("Gather goal rejected");
+                    phase[0]=1;
+                    return;
+                }
+                if(phase[0]==1){
+                    if(!world.getBlockState(log).isAir() || game.first.bag.count(Items.OAK_LOG)!=2)
+                        h.fail("Gather goal finished without adding a new log");
+                    if(!game.prompt("explore north") || game.task==null || !game.prompt("clear") || game.task!=null)
+                        h.fail("Could not cancel an exploration goal");
+                    phase[0]=2;
+                    return;
+                }
+                if(game.a.distanceToSqr(host)>9)return;
+            }catch(RuntimeException|Error e){close.run();throw e;}
+            close.run();
+            System.out.println("PROMPT PASS walked, gathered an extra log and resumed Follow in "+h.getTick()+" ticks");
+            h.succeed();
+        });
+    }
+
     @GameTest(maxTicks=40,skyAccess=true)
     public void exploreLeafEdge(GameTestHelper h){
         var world=h.getLevel();
