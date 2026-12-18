@@ -23,6 +23,9 @@ import static dev.astraplay.BotEdits.EFFECTS;
 
 public final class AstraClient implements ClientModInitializer {
     private static KeyMapping key,stop;
+    private static void prompt(Minecraft mc) {
+        mc.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/astra goal ",false));
+    }
 
     @Override public void onInitializeClient() {
         key=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.astraplay.panel",InputConstants.Type.KEYSYM,
@@ -31,6 +34,18 @@ public final class AstraClient implements ClientModInitializer {
                 GLFW.GLFW_KEY_K,KeyMapping.Category.MISC));
         net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.COMMAND.register(line->
             AstraPlay.clientIntent(Minecraft.getInstance().getSingleplayerServer(),line));
+        // Reopen chat after Enter has dismissed the original input box.
+        net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents.ALLOW_COMMAND.register(line->{
+            if(!line.strip().equals("astra goal"))return true;
+            Minecraft mc=Minecraft.getInstance();
+            var server=mc.getSingleplayerServer();
+            if(!AstraPlay.local(server) || !AstraPlay.view().active())return true;
+            mc.schedule(()->{
+                if(mc.screen==null && mc.player!=null && mc.getSingleplayerServer()==server && AstraPlay.view().active())
+                    prompt(mc);
+            });
+            return false;
+        });
         ClientTickEvents.START_CLIENT_TICK.register(mc->{
             while(stop.consumeClick()) {
                 if(mc.screen==null && mc.player!=null && AstraPlay.local(mc.getSingleplayerServer()) && AstraPlay.view().active())
@@ -262,7 +277,8 @@ public final class AstraClient implements ClientModInitializer {
                     else if(view.bots().size()==1)send("inv "+view.bots().getFirst().name());
                     else {packs=true;botPage=0;rebuildWidgets();}
                 });
-                add(12,122,135,23,"Activity","",null,LILAC,this::activity);
+                add(12,122,73,23,"Activity","",null,LILAC,this::activity);
+                add(90,122,57,23,"Goal","",null,CYAN,()->prompt(minecraft));
                 if(!view.bots().isEmpty())add(153,122,135,23,"Edit bots","",null,0xffffcf78,()->{edit=true;tab=0;allBots=true;resetStat();rebuildWidgets();});
                 else add(153,122,135,23,"Details","",null,WHITE,()->send("status"));
                 if(view.canTeam()) {
