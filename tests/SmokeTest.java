@@ -977,33 +977,42 @@ public class SmokeTest {
     }
 
     @GameTest(maxTicks=2600,skyAccess=true)
-    public void teamCastle(GameTestHelper h) {
+    public void teamCastle(GameTestHelper h) { castle(h,false); }
+
+    @GameTest(maxTicks=3800,skyAccess=true)
+    public void teamHugeCastle(GameTestHelper h) { castle(h,true); }
+
+    private void castle(GameTestHelper h,boolean huge) {
+        int stacks=huge?8:3, helpers=huge?9:3, width=huge?41:11;
+        var item=huge?Items.STONE_BRICKS:Items.OAK_PLANKS;
+        var block=huge?Blocks.STONE_BRICKS:Blocks.OAK_PLANKS;
         var world=h.getLevel();
-        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-75);
-        var floor=BlockPos.betweenClosed(camp.offset(-20,-1,-20),camp.offset(20,-1,20));
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-(huge?146:75));
+        var floor=BlockPos.betweenClosed(camp.offset(-24,-1,-8),camp.offset(24,-1,huge?49:20));
         for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
-        var host=huntRunner(world,"CastleHost",Vec3.atBottomCenterOf(camp));
-        var game=Session.start(91,host,Session.Mode.FOLLOW,false,false,null);
+        var host=huntRunner(world,huge?"FortHost":"CastleHost",Vec3.atBottomCenterOf(camp));
+        var game=Session.start(huge?89:91,host,Session.Mode.FOLLOW,false,false,null);
         game.keepOnClose();
-        var request="build me a castle";
+        var request=huge?"build me a huge stone castle":"build me a castle";
         var plan=Blueprint.parse(request);
         Runnable close=()->{
             game.close();host.getTextFilter().leave();
             for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
         };
         try {
-            for(int i=0;i<3;i++)if(!game.team.add(Crew.Job.AUTO))h.fail("No room for castle helper");
+            for(int i=0;i<helpers;i++)if(!game.team.add(Crew.Job.AUTO))h.fail("No room for castle helper");
             game.supplies.set(SupplyLink.Mode.FULL);
-            for(int i=0;i<3;i++)game.first.bag.give(new ItemStack(Items.OAK_PLANKS,64));
-            if(game.first.bag.inv.countItem(Items.OAK_PLANKS)!=192)h.fail("Wrong starting wood supply");
-            if(plan==null || plan.kind!=Blueprint.Kind.CASTLE || plan.width!=11 || plan.depth!=11 ||
-                    plan.blocks.size()!=165 || !game.prompt(request) || game.project==null)
-                h.fail("Expected the default castle plan on a clear pad");
+            for(int i=0;i<stacks;i++)game.first.bag.give(new ItemStack(item,64));
+            if(game.first.bag.inv.countItem(item)!=stacks*64)h.fail("Wrong starting block supply");
+            if(plan==null || plan.kind!=Blueprint.Kind.CASTLE || plan.width!=width || plan.depth!=width ||
+                    plan.blocks.size()!=(huge?472:165) || !game.prompt(request) || game.project==null)
+                h.fail("Expected the castle plan on a clear pad");
         }catch(RuntimeException|Error e){close.run();throw e;}
         var project=game.project;
-        var expected=plan.blocks.stream().map(project.origin::offset).toList();
+        var site=camp.offset(-width/2,0,3);
+        var expected=plan.blocks.stream().map(site::offset).toList();
         Runnable cleanup=()->{
-            for(var p:expected)if(world.getBlockState(p).is(Blocks.OAK_PLANKS))
+            for(var p:expected)if(world.getBlockState(p).is(block))
                 world.setBlock(p,Blocks.AIR.defaultBlockState(),18);
             close.run();
         };
@@ -1011,17 +1020,17 @@ public class SmokeTest {
             if(game.a.isRemoved())return;
             try {
                 if(h.getTick()%300==0)System.out.println("CASTLE "+h.getTick()+" "+project.label()+" "+project.debug());
-                if(!game.tick() || h.getTick()>=2590)h.fail("Castle stalled or session ended");
+                if(!game.tick() || h.getTick()>=(huge?3790:2590))h.fail("Castle stalled or session ended");
                 if(game.project!=null){
                     if(h.getTick()==10 && (!game.prompt("status") || game.prompt("do not build a castle") ||
                             game.project!=project))h.fail("Status or invalid prompt interrupted the team");
                     return;
                 }
-                for(var p:expected)if(!world.getBlockState(p).is(Blocks.OAK_PLANKS))
+                for(var p:expected)if(!world.getBlockState(p).is(block))
                     h.fail("Missing castle block at "+p.subtract(project.origin));
-                int left=game.first.bag.inv.countItem(Items.OAK_PLANKS);
-                if(left!=192-expected.size())h.fail("Wrong castle cost, "+left+" planks left");
-                if(project.builders()<2 || game.actors().size()!=4)h.fail("The team did not build together");
+                int left=game.first.bag.inv.countItem(item);
+                if(left!=stacks*64-expected.size())h.fail("Wrong castle cost, "+left+" blocks left");
+                if(project.builders()<2 || game.actors().size()!=helpers+1)h.fail("The team did not build together");
                 if(!game.prompt("clear") || game.project!=null || game.mode!=Session.Mode.FOLLOW)
                     h.fail("Cannot clear goal and return to Follow");
             }catch(RuntimeException|Error e){
@@ -1033,6 +1042,78 @@ public class SmokeTest {
             cleanup.run();
             h.succeed();
         });
+    }
+
+    @GameTest(maxTicks=2000,skyAccess=true)
+    public void teamLargePlatform(GameTestHelper h) {
+        var plan=Blueprint.custom(Blueprint.Material.STONE,java.util.List.of(new int[]{0,0,0,21,0,19}));
+        if(plan.blocks.size()!=440 || plan.width!=22 || plan.depth!=20)h.fail("Truncated platform");
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-114);
+        var floor=BlockPos.betweenClosed(camp.offset(-16,-1,-10),camp.offset(16,-1,27));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"PlatformHost",Vec3.atBottomCenterOf(camp));
+        // Use the normal group save format, including the single shared inventory.
+        // A partial reload must neither spend the same blocks again nor skip tiles.
+        class Platform implements Runnable {
+            Session game;
+            BuildProject initial,resumed;
+            void cleanup() {
+                if(game!=null)game.close();
+                host.getTextFilter().leave();
+                for(var p:floor){
+                    if(world.getBlockState(p.above()).is(Blocks.STONE_BRICKS))
+                        world.setBlock(p.above(),Blocks.AIR.defaultBlockState(),18);
+                    world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+                }
+            }
+            void start() {
+                game=Session.start(100,host,Session.Mode.FOLLOW,false,false,null);
+                for(int i=0;i<5;i++)if(!game.team.add(Crew.Job.AUTO))h.fail("Missing platform helper");
+                game.keepOnClose();
+                game.supplies.set(SupplyLink.Mode.FULL);
+                for(int i=0;i<7;i++)game.first.bag.give(new ItemStack(Items.STONE_BRICKS,64));
+                initial=game.project=BuildProject.find(game,plan);
+                if(initial==null || stock()!=448)h.fail("No platform site or supplies");
+            }
+            int stock(){return game.first.bag.inv.countItem(Items.STONE_BRICKS);}
+            @Override public void run() {
+                if(game.a.isRemoved())return;
+                try {
+                    if(!game.tick() || h.getTick()>=1990)h.fail("Platform stalled or session ended");
+                    if(resumed==null && stock()<=448-220){
+                        int left=stock();
+                        long placed=plan.blocks.stream().map(initial.origin::offset)
+                                .filter(p->world.getBlockState(p).is(Blocks.STONE_BRICKS)).count();
+                        if(placed!=448-left || placed>=440 || initial.builders()<2)
+                            h.fail("Wrong progress at save, "+placed+" placed and "+left+" left");
+                        var data=game.saveSession().copy();
+                        game.close();
+                        game=Session.loadSession(host,data);
+                        game.keepOnClose();
+                        for(var actor:game.actors())((Avatar)actor).join();
+                        resumed=game.project;
+                        if(resumed==null || !resumed.origin.equals(initial.origin) ||
+                                !resumed.plan.blocks.equals(plan.blocks) || game.actors().size()!=6 ||
+                                game.supplies.mode()!=SupplyLink.Mode.FULL || stock()!=left)
+                            h.fail("Lost platform plan, inventory or builders on reload");
+                    }
+                    if(game.project!=null)return;
+                    if(resumed==null || !resumed.done() || resumed.builders()<2 || stock()!=8)
+                        h.fail("Did not finish the shared platform for exactly 440 stone bricks");
+                    for(var p:plan.blocks)if(!world.getBlockState(initial.origin.offset(p)).is(Blocks.STONE_BRICKS))
+                        h.fail("Missing platform brick at "+p);
+                    System.out.println("LARGE PLATFORM PASS 440 real bricks with mid-build reload in "+h.getTick()+" ticks");
+                }catch(RuntimeException|Error e){
+                    if(game.project!=null)System.out.println("LARGE PLATFORM FAIL "+game.project.debug());
+                    cleanup();throw e;
+                }
+                cleanup();h.succeed();
+            }
+        }
+        var test=new Platform();
+        try {test.start();h.onEachTick(test);}
+        catch(RuntimeException|Error e){test.cleanup();throw e;}
     }
 
     @GameTest(maxTicks=260,skyAccess=true)

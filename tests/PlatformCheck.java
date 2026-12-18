@@ -157,6 +157,30 @@ public final class PlatformCheck {
         check(corner.kind==Blueprint.Kind.CUSTOM && corner.material==Blueprint.Material.WOOD &&
                 corner.blocks.size()==18 && corner.width==5 && corner.depth==5,"custom corner wall");
         check(GoalPlan.parse("{\"steps\":[]}").steps.isEmpty(),"planner can decline unsupported actions");
+        String many="{\"steps\":["+(logs+",").repeat(39)+logs+"]}";
+        check(GoalPlan.parse(many).steps.size()==40,"long action sequence");
+        var chain=GoalPlan.local("go 1 1 1 then ".repeat(7)+"build a 22x20 stone platform then guard me");
+        check(chain!=null && chain.steps.size()==9 && chain.steps.get(7).build().blocks.size()==440 &&
+                chain.steps.getLast().goal().kind()==GoalPrompt.Kind.DEFEND,"local chain of nine");
+        check(GoalPlan.local("build a tower then clear")==null &&
+                GoalPlan.local("go 1 1 1 then ".repeat(7)+"invalid")==null,"atomic local validation");
+        var floor=GoalPlan.parse(sequence.replace(custom,
+                "{\"action\":\"PLATFORM\",\"args\":[22,20],\"material\":\"STONE\",\"boxes\":[]}")).steps.getLast().build();
+        check(floor.blocks.equals(chain.steps.get(7).build().blocks),"AI and local agree on platform");
+        var castle41=Blueprint.parse("build me a huge castle");
+        check(castle41.width==41 && castle41.blocks.size()>420 &&
+                castle41.blocks.equals(Blueprint.parse("build a 41x41 castle").blocks),"large castle");
+        check(Blueprint.parse("build a 65x65 castle")==null && Blueprint.parse("build a 41x20 castle")==null,
+                "do not silently shrink preset");
+        String column="[0,0,0,63,31,63]";
+        var expanded=GoalPlan.parse(sequence.replace("[0,0,0,4,1,0],[0,0,1,0,1,4]",
+                (column+",").repeat(25)+column)).steps.getLast().build();
+        check(expanded.height==32 && expanded.blocks.size()==64*64*32 &&
+                expanded.blocks.getLast().getY()==31,"merge overlapping boxes including top layer");
+        check(Blueprint.restore(floor.kind,floor.material,floor.blocks).blocks.equals(floor.blocks),
+                "large block list round trip");
+        check(Blueprint.restore(local.kind,local.material,local.blocks).blocks.equals(local.blocks),
+                "legacy castle round trip");
         for(String bad:List.of(
                 "{}",sequence+" true",sequence.replace("steps","actions"),
                 sequence.replace("WOOD","/kill @a"),sequence.replace("WOOD","CLEAR"),
@@ -166,10 +190,10 @@ public final class PlatformCheck {
                 sequence.replace("CASTLE","GO"),sequence.replace("CASTLE","COMMAND"),
                 sequence.replace("\"action\":","\"action\":\"SCOUT\",\"action\":"),
                 sequence.replace("\"args\":","\"command\":\"hello\",\"args\":"),
-                sequence.replace("4,1,0","15,1,0"),sequence.replace("4,1,0","4,5,0"),
+                sequence.replace("4,1,0","64,1,0"),sequence.replace("4,1,0","4,32,0"),
                 sequence.replace("[0,0,0,4","[0,1,0,4"),sequence.replace("4,1,0","4,1"),
-                sequence.replace("4,1,0","14,4,14"),sequence.replace("0,1,4","0,1,4,1"),
-                "{\"steps\":["+(logs+",").repeat(6)+logs+"]}",sequence+" ".repeat(GoalPlan.MAX_BYTES))){
+                sequence.replace("4,1,0","4,1,64"),sequence.replace("0,1,4","0,1,4,1"),
+                "{\"steps\":["+(logs+",").repeat(6)+logs.replace("WOOD","CLEAR")+"]}",sequence+" ".repeat(GoalPlan.MAX_BYTES))){
             try{GoalPlan.parse(bad);throw new AssertionError("unsafe goal accepted");}
             catch(IllegalArgumentException expected){}
         }
