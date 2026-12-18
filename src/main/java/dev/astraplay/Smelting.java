@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
@@ -28,6 +30,46 @@ final class Smelting {
     Smelting(Runner r){run=r;w=r.w;bag=r.bag;bot=r.bot;}
     boolean busy(){return goal>0;}
     void clear(){stations[0]=stations[1]=side=null;stoneUntil=goal=checkAt=0;misses[0]=misses[1]=0;}
+    private int restoreUntil;
+
+    CompoundTag saveTask(){
+        var d=new CompoundTag();
+        int t=bot.tickCount;
+        for(int i=0;i<2;i++)TaskState.put(d,"Furnace"+i,stations[i]);
+        d.putInt("Batches",batches);d.putInt("Parallel",parallel);d.putInt("SideWork",sideWork);
+        TaskState.deadline(d,"Stone",t,stoneUntil);
+        if(busy()){
+            d.putInt("Goal",goal);d.putInt("Amount",amount);d.putInt("Output",output);
+            d.putInt("Age",t-setup);d.putBoolean("Split",split);
+            TaskState.put(d,"Side",side);TaskState.deadline(d,"Work",t,workUntil);
+        }
+        return d;
+    }
+
+    void loadTask(CompoundTag d){
+        clear();
+        int t=bot.tickCount;
+        batches=TaskState.number(d,"Batches",Integer.MAX_VALUE);
+        parallel=TaskState.number(d,"Parallel",Integer.MAX_VALUE);
+        sideWork=TaskState.number(d,"SideWork",Integer.MAX_VALUE);
+        stoneUntil=TaskState.until(d,"Stone",t,300);
+        // Ingredients, burn time and output slots live exclusively in the world.
+        for(int i=0;i<2;i++)stations[i]=TaskState.target(d,"Furnace"+i,bot,32,s->s.is(Blocks.FURNACE));
+        if(stations[0]==null || stations[0].equals(stations[1])){
+            stations[0]=stations[1];stations[1]=null;
+        }
+        amount=TaskState.number(d,"Amount",64);
+        if(stations[0]==null || amount==0)return;
+        goal=TaskState.number(d,"Goal",64);
+        if(goal<amount){goal=0;return;}
+        output=TaskState.number(d,"Output",amount);
+        split=amount>=4 && d.getBooleanOr("Split",false);
+        allowed=split?(amount+1)/2:amount;
+        setup=t-TaskState.number(d,"Age",231);
+        side=TaskState.pos(d,"Side",bot,6);workUntil=TaskState.until(d,"Work",t,5);
+        restoreUntil=t+60;
+    }
+
     private AbstractFurnaceBlockEntity furnace(int i) {
         var p=stations[i];
         if(p!=null && bot.level().isLoaded(p) && bot.level().getBlockState(p).is(Blocks.FURNACE) &&
@@ -100,6 +142,12 @@ final class Smelting {
     boolean advance() {
         if(!busy())return true;
         int now=bot.tickCount;
+        if(now<restoreUntil){
+            for(BlockPos p:stations)if(p!=null && !bot.level().isLoaded(p)){
+                w.action="Returning to furnace";return false;
+            }
+            restoreUntil=0;
+        }
         if(now<checkAt) {whileCooking();return false;}
         boolean adding=split && stations[1]==null;
         int in=0,litCount=0;

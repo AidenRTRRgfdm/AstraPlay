@@ -2,10 +2,17 @@ package dev.astraplay;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
@@ -109,6 +116,62 @@ final class Crew implements AutoCloseable {
         session=s;lead=s.first;player=lead.bot;
         lastWorld=player.level();lastPoint=player.blockPosition();
         lead.join(this);
+    }
+
+    CompoundTag saveCrew() {
+        var tag=new CompoundTag();
+        tag.putString("initial",initial.name());
+        tag.putInt("pending",pending);
+        tag.putInt("delivered",total);
+        TaskState.deadline(tag,"plan",player.tickCount,planAt);
+        tag.putBoolean("wood",needWood);
+        tag.putBoolean("stone",needStone);
+        tag.putBoolean("coal",needCoal);
+        tag.putString("victory",victory);
+        tag.store("lastWorld",Level.RESOURCE_KEY_CODEC,lastWorld.dimension());
+        tag.putLong("lastPoint",lastPoint.asLong());
+        if(passage!=null)tag.put("passage",passage.saveGate());
+        var helpers=new ListTag();
+        for(var member:members)if(member.bot.isAlive() && !member.bot.isRemoved())
+            helpers.add(member.saveMember());
+        tag.put("helpers",helpers);
+        return tag;
+    }
+
+    void loadCrew(CompoundTag tag,Map<UUID,Avatar> actors) {
+        var server=player.level().getServer();
+        var helpers=tag.getListOrEmpty("helpers");
+        pending=tag.getIntOr("pending",0);
+        if(!members.isEmpty() || pending<0 || pending>LIMIT || helpers.size()>LIMIT-pending)
+            throw new IllegalArgumentException("Invalid saved team size");
+        initial=TaskState.choice(tag,"initial",Job.class,Job.AUTO);
+        total=TaskState.number(tag,"delivered",Integer.MAX_VALUE);
+        victory=tag.getStringOr("victory","");
+        var level=tag.read("lastWorld",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElse(null);
+        var pos=tag.getLong("lastPoint").map(BlockPos::of).orElse(null);
+        if(level!=null && pos!=null && level.isInWorldBounds(pos)){lastWorld=level;lastPoint=pos;}
+        passage=PortalTransit.loadGate(server,tag.getCompoundOrEmpty("passage"));
+        var seen=new HashSet<UUID>();
+        if(player instanceof Avatar && actors.get(player.getUUID())==player)seen.add(player.getUUID());
+        for(int i=0;i<helpers.size();i++) {
+            var saved=helpers.getCompound(i).orElseThrow();
+            int slot=saved.getIntOr("slot",0);
+            var id=saved.read("id",UUIDUtil.CODEC).orElseThrow();
+            var bot=actors.get(id);
+            if(slot<1 || slot>LIMIT || member(slot)!=null || bot==null || !seen.add(id))
+                throw new IllegalArgumentException("Missing or duplicate helper");
+            bot.helper=true;
+            var member=new Member(slot,bot,TaskState.choice(saved,"role",Job.class,Job.AUTO));
+            member.loadMember(saved,actors);
+            members.add(member);
+        }
+        if(seen.size()!=actors.size())throw new IllegalArgumentException("Unexpected helper");
+        arrivals=pending>0?new SpawnArea(player):null;
+        // Keep the current assignments until the next normal supply check.
+        planAt=TaskState.until(tag,"plan",player.tickCount,20);
+        needWood=tag.getBooleanOr("wood",false);
+        needStone=tag.getBooleanOr("stone",false);
+        needCoal=tag.getBooleanOr("coal",false);
     }
 
     int slot(ServerPlayer bot) {
@@ -476,6 +539,73 @@ final class Crew implements AutoCloseable {
                 if(session.runner!=null && session.runner.trip.fromBuilder(drop.getId()))
                     recovered.add(drop.getItem().copy());
             };
+        }
+        CompoundTag saveMember() {
+            var tag=new CompoundTag();
+            tag.putInt("slot",slot);
+            tag.store("id",UUIDUtil.CODEC,bot.getUUID());
+            tag.putString("role",role.name());
+            if(last!=null)tag.putString("last",last.name());
+            if(task!=null)tag.putString("task",task.name());
+            if(escort!=null)tag.store("escort",UUIDUtil.CODEC,escort.getUUID());
+            if(assigned!=null && assigned.level()==bot.level()) {
+                tag.store("builder",UUIDUtil.CODEC,assigned.builder().getUUID());
+                TaskState.put(tag,"face",assigned.face());
+                TaskState.put(tag,"step",assigned.step());
+                TaskState.put(tag,"post",post);
+            }
+            tag.put("work",w.saveTask());
+            tag.put("run",r.saveTask());
+            tag.putInt("announced",announced);
+            int t=bot.tickCount;
+            if(delivering)tag.putInt("deliveryAge",t-deliveryStart);
+            TaskState.deadline(tag,"deliveryDelay",t,miss);
+            TaskState.deadline(tag,"aid",t,aidAt);
+            if(!recovered.isEmpty()) {
+                var ops=bot.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+                tag.store("receipts",ItemStack.CODEC.listOf(),ops,recovered);
+            }
+            if(crossing!=null) {
+                tag.put("crossing",crossing.saveGate());
+                tag.putInt("departed",t-depart);
+            } else TaskState.put(tag,"endPortal",portal);
+            TaskState.put(tag,"exit",exit);
+            TaskState.deadline(tag,"leave",t,leaveBy);
+            return tag;
+        }
+        void loadMember(CompoundTag tag,Map<UUID,Avatar> actors) {
+            last=TaskState.choice(tag,"last",Job.class,null);
+            task=TaskState.choice(tag,"task",Task.class,null);
+            w.loadTask(tag.getCompoundOrEmpty("work"));
+            r.loadTask(tag.getCompoundOrEmpty("run"));
+            escort=tag.read("escort",UUIDUtil.CODEC).map(actors::get).orElse(null);
+            if(tag.contains("builder")) {
+                var id=tag.read("builder",UUIDUtil.CODEC).orElseThrow();
+                var builder=player.getUUID().equals(id)?player:actors.get(id);
+                var face=TaskState.pos(tag,"face",bot,32);
+                var step=TaskState.pos(tag,"step",bot,32);
+                if(builder!=null && builder!=bot && builder.level()==bot.level() && face!=null && step!=null) {
+                    assigned=new PortalSite(builder,face,step);
+                    post=TaskState.pos(tag,"post",bot,16);
+                    w.nav.avoidSite(assigned);
+                }
+            }
+            announced=TaskState.number(tag,"announced",17);
+            int t=bot.tickCount;
+            delivering=tag.contains("deliveryAge");
+            deliveryStart=t-TaskState.number(tag,"deliveryAge",470);
+            miss=TaskState.until(tag,"deliveryDelay",t,75);
+            aidAt=TaskState.until(tag,"aid",t,32);
+            if(tag.contains("receipts")) {
+                // Receipts identify supplies to return. recoverDrops moves the actual inventory stacks.
+                var ops=bot.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+                tag.read("receipts",ItemStack.CODEC.listOf(),ops).ifPresent(recovered::addAll);
+            }
+            crossing=PortalTransit.loadGate(bot.level().getServer(),tag.getCompoundOrEmpty("crossing"));
+            portal=crossing!=null?crossing.entry(slot):TaskState.pos(tag,"endPortal",bot,0);
+            depart=t-TaskState.number(tag,"departed",1200);
+            leaveBy=TaskState.until(tag,"leave",t,28);
+            if(leaveBy>t)exit=TaskState.pos(tag,"exit",bot,8);
         }
         void setJob(Job next) {
             planAt=0;benches.release(bot);clearPost();role=next;task=null;escort=null;w.reset();last=null;delivering=fighting=false;

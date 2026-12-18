@@ -2,6 +2,11 @@ package dev.astraplay;
 
 import io.netty.channel.ChannelFutureListener;
 import java.util.List;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.PacketFlow;
@@ -114,6 +119,47 @@ final class Avatar extends ServerPlayer {
         setDeltaMovement(Vec3.ZERO);
     }
 
+    // Preserve vanilla item components, armor, XP, effects, attributes and movement.
+    // Vehicles remain world entities and are never spawned from a player snapshot.
+    CompoundTag saveBot(boolean packSaved) {
+        var problems=new ProblemReporter.Collector();
+        var out=TagValueOutput.createWithContext(problems,level().registryAccess());
+        saveWithoutId(out);
+        var state=out.buildResult();
+        if(!problems.isEmpty())throw new IllegalStateException("Saving bot: "+problems.getReport());
+        if(packSaved){
+            state.put("Inventory",new net.minecraft.nbt.ListTag());
+            state.remove("equipment");
+        }
+        state.remove("RootVehicle");
+        state.remove("Passengers");
+        var tag=new CompoundTag();
+        tag.put("player",state);
+        tag.put("look",CreatorSkins.saveAppearance(appearance));
+        tag.store("world",Level.RESOURCE_KEY_CODEC,level().dimension());
+        tag.store("position",Vec3.CODEC,position());
+        return tag;
+    }
+
+    static Avatar loadBot(MinecraftServer server,CompoundTag tag,boolean practice) {
+        var level=tag.read("world",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElseThrow();
+        var pos=tag.read("position",Vec3.CODEC).orElseThrow();
+        if(!Double.isFinite(pos.lengthSqr()) || Math.abs(pos.x)>30000000 || Math.abs(pos.z)>30000000 ||
+                Math.abs(pos.y)>20000000)throw new IllegalArgumentException("Invalid bot position");
+        var look=CreatorSkins.loadAppearance(server,tag.getCompoundOrEmpty("look"));
+        var bot=new Avatar(level,look,pos,practice);
+        var state=tag.getCompound("player").orElseThrow();
+        var problems=new ProblemReporter.Collector();
+        bot.load(TagValueInput.create(problems,level.registryAccess(),state));
+        if(!problems.isEmpty())throw new IllegalStateException("Loading bot: "+problems.getReport());
+        if(!look.profile().id().equals(bot.getUUID()) || !bot.isAlive() || !Float.isFinite(bot.getHealth()))
+            throw new IllegalArgumentException("Invalid bot player data");
+        bot.addTag("astraplay");
+        bot.snapTo(pos,bot.getYRot(),bot.getXRot());
+        bot.connection.resetPosition();
+        return bot;
+    }
+
     void join() {
         ServerLevel w = level();
         if (w.getEntity(getUUID()) != null || w.getServer().getPlayerList().getPlayer(getUUID()) != null)
@@ -123,6 +169,9 @@ final class Avatar extends ServerPlayer {
         w.addNewPlayer(this);
         initInventoryMenu();
     }
+
+    private boolean saved;
+    void keepInventoryOnClose(){saved=true;}
 
     void retire() {
         if (retired) return;
@@ -134,7 +183,7 @@ final class Avatar extends ServerPlayer {
             for(int i=0;i<getInventory().getContainerSize();i++)
                 if (Bag.isPractice(getInventory().getItem(i))) getInventory().removeItemNoUpdate(i);
         }
-        if (!isRemoved()) getInventory().dropAll();
+        if (!saved && !isRemoved()) getInventory().dropAll();
         if (!isRemoved()) level().removePlayerImmediately(this, Entity.RemovalReason.DISCARDED);
         level().getServer().getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(getUUID())));
         getTextFilter().leave();

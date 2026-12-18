@@ -22,6 +22,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.Services;
 
 /** Optional public Minecraft profile cosmetics. Only the signed texture property
@@ -214,8 +215,33 @@ final class CreatorSkins {
         return build(alias,group,slot,handle,texture(handle));
     }
 
+    static CompoundTag saveAppearance(Appearance look) {
+        var tag=new CompoundTag();
+        tag.putString("alias",look.alias());
+        tag.putString("label",look.profile().name());
+        tag.putString("creator",look.creator());
+        tag.putInt("group",look.group());
+        look.profile().properties().get("textures").stream().filter(Property::hasSignature).findFirst().ifPresent(p->{
+            tag.putString("value",p.value());
+            tag.putString("signature",p.signature());
+        });
+        return tag;
+    }
+
+    static Appearance loadAppearance(MinecraftServer server,CompoundTag tag) {
+        String alias=tag.getString("alias").orElseThrow(),label=tag.getString("label").orElseThrow();
+        String handle=tag.getStringOr("creator","");
+        int group=tag.getInt("group").orElseThrow();
+        if(group<1 || !alias.matches("[A-Za-z0-9_]{1,32}") || !label.matches("[A-Za-z0-9_]{1,16}") ||
+                !handle.matches("[A-Za-z0-9_]{0,16}") || (handle.isEmpty()?!label.equals(alias):!label.contains("_Bot")))
+            throw new IllegalArgumentException("Invalid bot name");
+        Property textures=null;
+        if(tag.contains("signature"))
+            textures=verify(server.services(),new Property("textures",tag.getStringOr("value",""),tag.getStringOr("signature",""))).orElse(null);
+        return profile(alias,group,label,handle,textures);
+    }
+
     private static Appearance build(String alias,int group,int slot,String handle,Property property) {
-        var id=UUID.nameUUIDFromBytes(("astraplay.local.v1/"+alias).getBytes(StandardCharsets.UTF_8));
         String label=alias;
         if(!handle.isEmpty()) {
             String prefix=group==1?"":"G"+group+"_";
@@ -223,6 +249,11 @@ final class CreatorSkins {
             String suffix=cycle==1?"_Bot":"_Bot"+cycle;
             label=prefix+handle.substring(0,Math.min(handle.length(),16-prefix.length()-suffix.length()))+suffix;
         }
+        return profile(alias,group,label,handle,property);
+    }
+
+    private static Appearance profile(String alias,int group,String label,String handle,Property property) {
+        var id=UUID.nameUUIDFromBytes(("astraplay.local.v1/"+alias).getBytes(StandardCharsets.UTF_8));
         GameProfile profile=property==null?new GameProfile(id,label):
                 new GameProfile(id,label,new PropertyMap(ImmutableMultimap.of("textures",property)));
         return new Appearance(alias,profile,handle,group,property==null?"":hashes.getOrDefault(property,""));

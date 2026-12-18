@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Inventory;
@@ -60,6 +62,44 @@ final class SupplyLink {
     Mode mode(){return mode;}
     boolean active(){return mode!=Mode.OFF;}
     int spent(){return spent;}
+    private List<Avatar> participants() {
+        return group.actors().stream().filter(p->p!=group.owner && p instanceof Avatar a && !a.practice &&
+                a.isAlive() && !a.isRemoved()).map(Avatar.class::cast).toList();
+    }
+    CompoundTag saveLink() {
+        var tag=new CompoundTag();
+        tag.putString("mode",mode.name());
+        tag.putString("gear",sharedGear.name());
+        tag.putInt("spent",spent);
+        if(full!=null)for(var keeper:participants())if(keeper.shared==full) {
+            tag.store("keeper",UUIDUtil.CODEC,keeper.getUUID());
+            tag.put("wear",full.saveWear(keeper.getInventory()));
+            break;
+        }
+        return tag;
+    }
+    void loadLink(CompoundTag tag) {
+        var saved=TaskState.choice(tag,"mode",Mode.class,tag.contains("keeper")?Mode.FULL:Mode.OFF);
+        sharedGear=TaskState.choice(tag,"gear",Gear.Mode.class,Gear.Mode.AUTO);
+        spent=TaskState.number(tag,"spent",Integer.MAX_VALUE);
+        if(group.mode.duel() || saved==Mode.ALL && AstraPlay.otherPack(group))saved=Mode.OFF;
+        if(saved==Mode.FULL) {
+            var bots=participants();
+            full=new FullInventory();
+            // Only the keeper's player data contains the shared pack.
+            // Attach every other actor to that storage without merging copies.
+            if(!bots.isEmpty()) {
+                var id=tag.read("keeper",UUIDUtil.CODEC).orElseThrow();
+                var keeper=bots.stream().filter(b->b.getUUID().equals(id)).findFirst().orElseThrow();
+                if(!full.merge(List.of(keeper)))throw new IllegalStateException("Could not restore shared inventory");
+                for(var bot:bots)if(bot!=keeper)full.attach(bot);
+                full.loadWear(keeper.getInventory(),tag.getCompoundOrEmpty("wear"));
+                gear(sharedGear);
+            }
+        }
+        // Loading must not reset work or paths via the live link-switch menu.
+        mode=saved;dirty();
+    }
     void set(Mode value) {
         if(group.mode.duel()){group.message("Practice and duel inventories stay separate.");return;}
         if(value==Mode.ALL && !survival()){
@@ -73,8 +113,7 @@ final class SupplyLink {
                 group.message("Close the bot inventory before changing its link.");return;
             }
             if(value==Mode.FULL) {
-                var actors=group.actors().stream().filter(p->p instanceof Avatar a && !a.practice && a.isAlive() && !a.isRemoved())
-                    .map(Avatar.class::cast).toList();
+                var actors=participants();
                 var pack=new FullInventory();
                 if(!pack.merge(actors)) {
                     group.message("Not enough space for one inventory. Free some slots first. Nothing moved.");return;

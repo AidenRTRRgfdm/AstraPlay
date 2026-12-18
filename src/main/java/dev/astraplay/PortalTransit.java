@@ -2,13 +2,36 @@ package dev.astraplay;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.phys.Vec3;
 
 /** The bottom row of a lit frame. Each teammate walks in and uses the normal portal timer. */
 record PortalTransit(ServerLevel world,BlockPos first,Direction across,int width) {
+    CompoundTag saveGate() {
+        var tag=new CompoundTag();
+        tag.store("world",Level.RESOURCE_KEY_CODEC,world.dimension());
+        tag.putLong("first",first.asLong());
+        tag.putString("across",across.name());
+        tag.putInt("width",width);
+        return tag;
+    }
+    static PortalTransit loadGate(MinecraftServer server,CompoundTag tag) {
+        if(tag.isEmpty())return null;
+        var level=tag.read("world",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElse(null);
+        var pos=tag.getLong("first").map(BlockPos::of).orElse(null);
+        var along=TaskState.choice(tag,"across",Direction.class,null);
+        int width=tag.getIntOr("width",0);
+        if(level==null || pos==null || !level.isInWorldBounds(pos) ||
+                (along!=Direction.EAST && along!=Direction.SOUTH) || width<1 || width>21)return null;
+        // Chunks can still be loading when the team rejoins. Check the blocks on approach.
+        return new PortalTransit(level,pos,along,width);
+    }
+
     static boolean lit(ServerLevel w,BlockPos p) {
         return w.isLoaded(p) && w.getBlockState(p).is(Blocks.NETHER_PORTAL);
     }

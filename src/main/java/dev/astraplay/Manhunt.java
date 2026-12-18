@@ -2,9 +2,15 @@ package dev.astraplay;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -20,18 +26,20 @@ final class Manhunt implements AutoCloseable {
     private final List<Trail> runners=new ArrayList<>();
     private final List<Trail> active=new ArrayList<>();
     private final Vec3 origin;
-    private final ServerLevel base;
+    private ServerLevel base;
     private final List<Hunter> party=new ArrayList<>();
     private static final class Trail {
         ServerPlayer player;
         final Vec3 start;
+        final ServerLevel startLevel;
         final Map<ServerLevel,BlockPos> exits=new HashMap<>();
         ServerLevel previous;
         BlockPos last;
         boolean out;
         int assigned;
-        Trail(ServerPlayer player) {
-            this.player=player;start=player.position();
+        Trail(ServerPlayer player) {this(player,player.position(),player.level());}
+        Trail(ServerPlayer player,Vec3 start,ServerLevel startLevel) {
+            this.player=player;this.start=start;this.startLevel=startLevel;
             previous=player.level();last=player.blockPosition();
         }
     }
@@ -45,6 +53,148 @@ final class Manhunt implements AutoCloseable {
         s=session;base=s.owner.level();origin=s.owner.position();
         runners.add(new Trail(s.owner));
         party.add(new Hunter(1,(Avatar)s.a,s.runner));
+    }
+
+    CompoundTag saveHunt() {
+        var tag=new CompoundTag();
+        tag.store("camp",Level.RESOURCE_KEY_CODEC,base.dimension());
+        tag.putInt("requested",requested);
+        tag.putBoolean("arriving",arrivals!=null);
+        tag.putBoolean("lethal",realDeath);
+        tag.putInt("elapsed",elapsed);
+        tag.putBoolean("started",started);
+        tag.putInt("released",releasedAt);
+        tag.putString("result",result);
+        // A guest's participation only lasts for the current connection.
+        Trail host=runners.getFirst();
+        tag.putBoolean("out",host.out);
+        tag.store("start",Vec3.CODEC,host.start);
+        tag.store("startLevel",Level.RESOURCE_KEY_CODEC,host.startLevel.dimension());
+        tag.store("previous",Level.RESOURCE_KEY_CODEC,host.previous.dimension());
+        tag.putLong("last",host.last.asLong());
+        var exits=new ListTag();
+        host.exits.forEach((level,pos)->{
+            var gate=new CompoundTag();
+            gate.store("level",Level.RESOURCE_KEY_CODEC,level.dimension());
+            gate.putLong("pos",pos.asLong());
+            exits.add(gate);
+        });
+        tag.put("exits",exits);
+        int down=falls;
+        var hunters=new ListTag();
+        for(var h:party) {
+            var slot=new CompoundTag();
+            slot.store("id",UUIDUtil.CODEC,h.actor.getUUID());
+            slot.store("home",Vec3.CODEC,h.home);
+            slot.putString("gear",h.w.gear.mode.name());
+            if(h.live()) {
+                slot.put("work",h.w.saveTask());
+                slot.put("run",h.runner.saveTask());
+                if(h.target==host) {
+                    slot.putBoolean("racing",h.racing);
+                    slot.putInt("contact",h.contactAt);
+                    slot.putInt("missed",h.missed);
+                }
+            }else {
+                // Death can occur after the last decision tick, before respawn() sees it.
+                if(h.returnAt==0)down++;
+                slot.putInt("wait",h.returnAt==0?100:Math.max(1,h.returnAt-elapsed));
+                slot.put("look",CreatorSkins.saveAppearance(h.actor.appearance));
+            }
+            hunters.add(slot);
+        }
+        tag.put("hunters",hunters);
+        tag.putInt("falls",down);
+        return tag;
+    }
+
+    private static ServerLevel camp(MinecraftServer server,CompoundTag tag) {
+        var level=server.getLevel(tag.read("camp",Level.RESOURCE_KEY_CODEC).orElseThrow());
+        if(level==null)throw new IllegalArgumentException("Missing hunter camp dimension");
+        return level;
+    }
+    private static Vec3 home(ServerLevel base,CompoundTag slot) {
+        Vec3 pos=slot.read("home",Vec3.CODEC).orElseThrow();
+        if(!Double.isFinite(pos.lengthSqr()) || !base.isInWorldBounds(BlockPos.containing(pos)))
+            throw new IllegalArgumentException("Invalid hunter camp");
+        return pos;
+    }
+    private static Avatar waitingHunter(ServerLevel base,CompoundTag slot,Vec3 home) {
+        var look=CreatorSkins.loadAppearance(base.getServer(),slot.getCompound("look").orElseThrow());
+        var actor=new Avatar(base,look,home,false);
+        // This is only a respawn record. Never join it or drop a second inventory.
+        actor.setRemoved(net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+        return actor;
+    }
+    static Avatar placeholder(MinecraftServer server,CompoundTag savedHunt) {
+        var first=savedHunt.getListOrEmpty("hunters").getCompound(0).orElseThrow();
+        var base=camp(server,savedHunt);
+        return waitingHunter(base,first,home(base,first));
+    }
+
+    void loadHunt(CompoundTag tag,Map<UUID,Avatar> actors) {
+        var server=s.owner.level().getServer();
+        base=camp(server,tag);
+        var hunters=tag.getListOrEmpty("hunters");
+        requested=tag.getIntOr("requested",hunters.size());
+        if(hunters.isEmpty() || hunters.size()>requested || requested>LIMIT)
+            throw new IllegalArgumentException("Invalid hunter count");
+        elapsed=TaskState.number(tag,"elapsed",Integer.MAX_VALUE-100);
+        falls=TaskState.number(tag,"falls",Integer.MAX_VALUE);
+        realDeath=tag.getBooleanOr("lethal",false);
+        result=tag.getStringOr("result","");
+        boolean rearm=tag.getBooleanOr("out",false);
+        started=!rearm && tag.getBooleanOr("started",false);
+        releasedAt=started?TaskState.number(tag,"released",elapsed):0;
+        if(rearm)s.paused=true;
+        var host=new Trail(s.owner);
+        if(!rearm) {
+            var startLevel=tag.read("startLevel",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElse(base);
+            host=new Trail(s.owner,tag.read("start",Vec3.CODEC).orElseThrow(),startLevel);
+            host.previous=tag.read("previous",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElse(host.previous);
+            host.last=BlockPos.of(tag.getLongOr("last",host.last.asLong()));
+            for(var exit:tag.getListOrEmpty("exits").compoundStream().toList()) {
+                var level=exit.read("level",Level.RESOURCE_KEY_CODEC).map(server::getLevel).orElse(null);
+                var pos=BlockPos.of(exit.getLong("pos").orElseThrow());
+                if(level!=null && level.isInWorldBounds(pos))host.exits.put(level,pos);
+            }
+        }
+        runners.clear();active.clear();runners.add(host);active.add(host);
+        party.clear();
+        var seen=new HashSet<UUID>();
+        int live=0;
+        for(int i=0;i<hunters.size();i++) {
+            var slot=hunters.getCompound(i).orElseThrow();
+            UUID id=slot.read("id",UUIDUtil.CODEC).orElseThrow();
+            if(!seen.add(id))throw new IllegalArgumentException("Duplicate hunter");
+            Vec3 home=home(base,slot);
+            int wait=TaskState.number(slot,"wait",100);
+            Avatar actor=actors.get(id);
+            if(wait>0 && actor==null)
+                actor=actors.isEmpty() && i==0?(Avatar)s.a:waitingHunter(base,slot,home);
+            if(actor==null || !actor.getUUID().equals(id) || (wait>0)!=actor.isRemoved())
+                throw new IllegalArgumentException("Missing or mismatched hunter");
+            actor.helper=actor!=s.a;
+            var run=actor==s.a?s.runner:new Runner(new Worker(actor));
+            var h=new Hunter(i+1,actor,run,home);
+            if(wait>0)h.returnAt=elapsed+wait;
+            else {
+                live++;
+                h.w.loadTask(slot.getCompoundOrEmpty("work"));
+                h.runner.loadTask(slot.getCompoundOrEmpty("run"));
+                h.target=host;
+                h.contactAt=started?Math.clamp(slot.getIntOr("contact",elapsed),0,elapsed):elapsed;
+                h.missed=started?TaskState.number(slot,"missed",90):0;
+                h.racing=started && slot.getBooleanOr("racing",false);
+            }
+            h.w.gear.mode=TaskState.choice(slot,"gear",Gear.Mode.class,h.w.gear.mode);
+            party.add(h);
+        }
+        if(live!=actors.size() || !member(s.a))throw new IllegalArgumentException("Invalid hunter roster");
+        var center=s.a.level()==base?s.a:s.owner;
+        arrivals=tag.getBooleanOr("arriving",false) && party.size()<requested && center.level()==base
+            ?new SpawnArea(center):null;
+        assignTargets();
     }
 
     void create(int count,boolean lethal,List<ServerPlayer> guests) {
@@ -196,7 +346,7 @@ final class Manhunt implements AutoCloseable {
         // Coordinates like 0.3 to 2.3 can measure 3.999999999999999 squared.
         // Allow only rounding noise at the two-block boundary.
         assignTargets();
-        if(!started)for(var t:active)if(t.player.level()!=base || t.player.position().distanceToSqr(t.start)>=4.0-1.0e-8) {
+        if(!started)for(var t:active)if(t.player.level()!=t.startLevel || t.player.position().distanceToSqr(t.start)>=4.0-1.0e-8) {
             release("2 blocks");break;
         }
         if(!started){idle();return false;}
@@ -305,7 +455,8 @@ final class Manhunt implements AutoCloseable {
         int returnAt,missed,contactAt,lastAction;
         boolean racing;
         Trail target;
-        Hunter(int slot,Avatar a,Runner run){n=slot;home=a.position();actor=a;runner=run;w=run.w;w.bag.link=s.supplies;}
+        Hunter(int slot,Avatar a,Runner run){this(slot,a,run,a.position());}
+        Hunter(int slot,Avatar a,Runner run,Vec3 home){n=slot;this.home=home;actor=a;runner=run;w=run.w;w.bag.link=s.supplies;}
         boolean live(){return actor.isAlive() && !actor.isRemoved();}
         void respawn(){
             if(returnAt==0){

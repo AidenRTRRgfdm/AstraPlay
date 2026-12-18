@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import net.minecraft.server.level.ServerPlayer;
 
 import net.minecraft.core.BlockPos;
@@ -91,6 +93,79 @@ final class Expedition {
         nearby=new Survey(a);farther=new Survey(a);springs=new Survey(a);pools=new Survey(a);dragon=new DragonBattle(r);
     }
 
+    private int restoreUntil;
+    CompoundTag saveTask(){
+        var d=new CompoundTag();
+        int t=a.tickCount;
+        TaskState.put(d,"Portal",portal);TaskState.put(d,"Home",netherHome);
+        TaskState.put(d,"Door",doorway);TaskState.put(d,"Route",route);
+        TaskState.put(d,"Frame",frame);TaskState.put(d,"End",destination);
+        TaskState.put(d,"Water",water);TaskState.put(d,"Fluid",fluid);TaskState.put(d,"Crust",crust);
+        TaskState.put(d,"Fort",fort);TaskState.put(d,"Spawner",spawner);
+        d.putBoolean("ReturnForEyes",returnForEyes);d.putBoolean("Returned",returned);
+        d.putBoolean("Finished",finished);d.putBoolean("SearchPortal",searchPortal);
+        if(casting())d.put("Cast",cast.saveTask());
+        else if(build!=null && !build.stalled && !build.lit)d.put("Build",build.saveTask());
+        d.putInt("Entered",t-enterTime);d.putInt("Seeking",seekAttempts);
+        if(crust!=null)d.putInt("Cooling",t-castTime);
+        if(spawner!=null)d.putInt("SpawnerAge",t-spawnerSince);
+        TaskState.deadline(d,"Relay",t,relayUntil);TaskState.deadline(d,"Pool",t,poolAt);
+        TaskState.deadline(d,"Scan",t,scanAfter);TaskState.deadline(d,"Search",t,searchAt);
+        TaskState.deadline(d,"Locate",t,locateRetry);TaskState.deadline(d,"Cool",t,cool);
+        TaskState.deadline(d,"Obsidian",t,obsidianCheck);TaskState.deadline(d,"Gear",t,gearTime);
+        return d;
+    }
+
+    void loadTask(CompoundTag d){
+        if(d.isEmpty())return;
+        int t=a.tickCount;
+        enterTime=t-TaskState.number(d,"Entered",41);
+        netherHome=TaskState.pos(d,"Home",a,0);
+        doorway=TaskState.target(d,"Door",a,8,Find.PORTAL.check);
+        portal=TaskState.target(d,"Portal",a,128,Find.PORTAL.check);
+        finished=d.getBooleanOr("Finished",false);
+        scanAfter=TaskState.until(d,"Scan",t,500);searchAt=TaskState.until(d,"Search",t,700);
+        cool=TaskState.until(d,"Cool",t,5);
+        restoreUntil=t+60;
+        if(a.level().dimension()==Level.NETHER){
+            fort=TaskState.target(d,"Fort",a,160,Find.FORTRESS.check);
+            spawner=TaskState.target(d,"Spawner",a,128,Find.SPAWNER.check);
+            spawnerSince=t-TaskState.number(d,"SpawnerAge",1101);
+            return;
+        }
+        if(a.level().dimension()!=Level.OVERWORLD)return;
+        returned=d.getBooleanOr("Returned",false);
+        returnForEyes=d.getBooleanOr("ReturnForEyes",false);
+        route=TaskState.pos(d,"Route",a,0);
+        frame=TaskState.target(d,"Frame",a,150,Find.END_FRAME.check);
+        destination=TaskState.target(d,"End",a,128,Find.END_PORTAL.check);
+        water=TaskState.target(d,"Water",a,128,Find.WATER.check);
+        fluid=TaskState.target(d,"Fluid",a,128,s->Find.LAVA.check.test(s) || Find.WATER.check.test(s));
+        crust=TaskState.pos(d,"Crust",a,32);
+        seekAttempts=TaskState.number(d,"Seeking",2001);castTime=t-TaskState.number(d,"Cooling",141);
+        poolAt=TaskState.until(d,"Pool",t,900);relayUntil=TaskState.until(d,"Relay",t,950);
+        locateRetry=TaskState.until(d,"Locate",t,1200);obsidianCheck=TaskState.until(d,"Obsidian",t,220);
+        gearTime=TaskState.until(d,"Gear",t,105);
+        if(portal==null){
+            cast=CastPortal.restore(w,d.getCompoundOrEmpty("Cast"));
+            if(cast==null)build=PortalBuilder.restore(w,d.getCompoundOrEmpty("Build"));
+        }
+        searchPortal=portal==null && cast==null && build==null &&
+            (d.getBooleanOr("SearchPortal",true) || d.contains("Portal") || d.contains("Cast") || d.contains("Build"));
+    }
+
+    private boolean waitingForSite(){
+        if(a.tickCount>=restoreUntil)return false;
+        BlockPos p=cast!=null?cast.entrance():build!=null?build.entrance():portal;
+        if(p!=null){
+            int r=cast!=null || build!=null?6:0;
+            if(!a.level().isLoaded(p.offset(-r,0,-r)) || !a.level().isLoaded(p.offset(r,0,r)) ||
+               !a.level().isLoaded(p.offset(-r,0,r)) || !a.level().isLoaded(p.offset(r,0,-r)))return true;
+        }
+        restoreUntil=0;
+        return false;
+    }
+
     PortalSite site() {
         if(cast!=null && !cast.stalled && cast.site().level()==a.level())return cast.site();
         if(portal!=null && portal.distSqr(a.blockPosition())<81) {
@@ -148,6 +223,7 @@ final class Expedition {
     }
     boolean goingBack(){return returnForEyes && portal!=null;}
     void arrived() {
+        restoreUntil=0;
         relayUntil=collectUntil=0;fallenDrops=java.util.Set.of();
         build=null;cast=null;bank=null;pools.clear();poolAt=0;
         nearby.clear();farther.clear();springs.clear();w.nav.reset();
@@ -186,6 +262,7 @@ final class Expedition {
 
     void tick() {
         if(a.tickCount<cool)return;
+        if(waitingForSite()){w.action="Returning to portal";return;}
         if(a.level().dimension()==Level.END) {
             r.mark(16,"In the End");
             finished=dragon.tick();
