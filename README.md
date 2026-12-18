@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.4.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.6.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -25,12 +25,17 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 | --- | --- |
 | Start a team | **Helpers → 3 → All Auto → Done → Speedrun**. One leader runs. Helpers share workbenches, gather missing supplies, deliver them and guard the team. |
 | Race the hunters | **Manhunt → choose a count → Start hunt**. Move two blocks or hit a hunter to start the chase. |
+| Run with friends | **Manhunt → Add friends → select names → Done → Invite runners**. Each friend clicks **Accept** in chat. Six hunters can chase three runners in pairs. |
 | Start a second group | Move to another location. Choose **Groups → New group → Bot match** to run a duel while the first team keeps working. |
 | Move items | Choose **Inventory → a bot** or **All packs**. Use **Link packs** to let the team share supplies. |
 | Customize the roster | Before starting, choose **Skins → Creator skins → first name → Done**. Return to **Astra names** to switch back. |
 | Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** stops all teams. |
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
+
+## Call your bots over
+
+With commands enabled, type `/tp @a[tag=astraplay] @s` in chat to bring bots from every group to you. Plain `@a` now includes you, your guests and your bots. Use `@a[tag=!astraplay]` to leave bots out.
 
 ## Local or GPT-6.3 Astra
 
@@ -46,9 +51,9 @@ The host’s CLI receives a short snapshot of gameplay, including health, resour
 
 ## Multiplayer and skins
 
-Use your own single-player world or host it with Essential. Once shared, press **J → Enable for this world**. Guests can see the bots and accept or decline sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
+Use your own single-player world or host it with Essential. Once shared, press **J → Enable for this world**. Guests can see the bots and accept or decline Manhunt and sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
 
-The optional roster has 108 profiles, including 90 additional usernames from the [DonutSMP Media Players directory](https://donutsmpstats.net/players). Browse with **Next**, **Prev** or the scroll wheel. Small groups check for current skins. Larger groups use the included snapshot of public skin links. Minecraft verifies the signatures and downloads the images from its texture service. Bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skin images ship in the mod. The usernames identify public profiles and imply no endorsement.
+Bots get different skins even with Astra names. The roster has 108 profiles with 106 distinct skin textures, including 90 additional usernames from the [DonutSMP Media Players directory](https://donutsmpstats.net/players). Browse with **Next**, **Prev** or the scroll wheel. Small groups with creator names check for current skins. Large groups and Astra names use a snapshot of signed skin links. The game skips duplicate textures where possible, including across simultaneous groups. Minecraft verifies the signatures and downloads the images from its texture service. Creator bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skin images ship in the mod. The usernames identify public profiles and imply no endorsement.
 
 ## Troubleshooting and removal
 
@@ -65,7 +70,7 @@ Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the r
 gradle --no-daemon remapJar platformCheck gameCheck
 ```
 
-The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, multi-runner Manhunt, command selectors, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
 
 ## Credits
 

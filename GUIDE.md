@@ -1,11 +1,11 @@
-# AstraPlay 1.4.4
+# AstraPlay 1.4.6
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. If AstraPlay is running, press **K**, save your world and quit Minecraft.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.4.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.6.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -14,11 +14,11 @@ The bots mine, place blocks, use buckets, eat and fight in your actual world. St
 
 Before a game, open **J → Skins → Creator skins**, choose the first name and click **Done**. You can pick a different first bot under **Groups → New group → Skins**. Existing groups keep their selection. Choose **Astra names** to restore the original names. The setting resets when the world closes.
 
-There are 108 profiles. Page 1 starts with **DrDonutt**, Jettism, 0823k, Dream, Farex, Pastagamer08 and WiZoX. Use **Next**, **Prev** or scroll for 90 more names on pages 2–6, sorted alphabetically. Those names come from the community [DonutSMP Media Players directory](https://donutsmpstats.net/players). The list is a snapshot. Roles and usernames can change.
+There are 108 profiles, 18 per page. The included links point to 106 distinct skins. Even bots with **Astra names** get varied skins. Page 1 starts with **DrDonutt**, Jettism, 0823k, Dream, Farex, Pastagamer08 and WiZoX. Use **Next**, **Prev** or scroll for 90 more names on pages 2–6, sorted alphabetically. Those names come from the community [DonutSMP Media Players directory](https://donutsmpstats.net/players). The list is a snapshot. Roles and usernames can change.
 
-Pick any first name. The team follows the list from there and wraps to the beginning. Even a leader with 100 helpers gets 101 different names. Bots have their own IDs and a visible `_Bot` suffix, with a number for repeats. Group prefixes and the 16-character limit can shorten long names. Use the exact label in **Edit bots** to target one bot.
+Pick any first name. The team follows the list from there and wraps to the beginning. Bots skip skins already in use by other bots when possible. If several groups use the whole pool, skin variety within each group takes priority. A hunter keeps its skin when it respawns. Even a leader with 100 helpers gets 101 different names. Bots have their own IDs and a visible `_Bot` suffix, with a number for repeats. Group prefixes and the 16-character limit can shorten long names. Use the exact label in **Edit bots** to target one bot.
 
-Minecraft downloads the skin images from its texture service. The mod includes a snapshot of signed public skin links. For up to 10 profiles at a time, AstraPlay checks for current skins first and uses the snapshot as a fallback. Larger requests use the snapshot directly to avoid rate limits. Those skins may differ from what the players wear today. Every link must pass Minecraft’s signature check. **Start now** skips waiting. Missing skins keep their bot names and use the default Minecraft appearance.
+Minecraft downloads the skin images from its texture service. The mod includes a snapshot of signed public skin links. For up to 10 creator names at a time, AstraPlay checks for current skins first and uses the snapshot as a fallback. Larger requests and Astra names use the snapshot directly to avoid rate limits. Those skins may differ from what the players wear today. Every link must pass Minecraft’s signature check. **Start now** skips waiting for live profile checks and uses the signed links when available. Missing skins keep their bot names and use the default Minecraft appearance.
 
 ## Quick controls
 
@@ -111,12 +111,35 @@ Runners can pack their own workbench for a long dig and use spare stone picks to
 
 Host your own integrated world with Essential. Press **J → Enable for this world**. The host controls the bots. A friend can accept or decline a sparring invitation. Use `/astra share off` to turn hosted play off. A remote server you join cannot run these bots through your client.
 
+### Run together in Manhunt
+
+1. Have your friends join your hosted world. Enable AstraPlay for the world. Start together in Survival in the same dimension with PvP enabled.
+2. In **J → Manhunt**, pick a hunter count and choose **Knockout** or **Survival death**. Select **Add friends**, click the names you want or **Select all**, then **Done → Invite runners**. You are already a runner. For a solo run, leave the list empty.
+3. Each invited player clicks **Accept** in chat or types `/astra accept`. The hunt starts after everyone replies or 30 seconds pass. Only friends who accept join. If nobody accepts, the invite is cancelled.
+4. When the hunters are ready, any runner can move two blocks from their own starting point or hit a hunter to release the pack. Bystanders cannot trigger the chase.
+
+Hunters split as evenly as possible. For three runners, choose six hunters to get two per runner. With fewer hunters than runners, the hunters rotate targets every ten seconds. When someone is knocked out or dies, the remaining runners keep playing. All runners must go down for a hunter victory by elimination. A dragon kill by any runner wins for the team. A guest runner can use `/astra stop` to end the hunt.
+
+To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using their exact usernames, separated by commas without spaces. Add `survival` for normal death rules. The optional `bots` or `all` pack setting comes last. Friends' backpacks always stay private. Minecraft's chat length limits the number of names in one invite. The selector warns you if you need to pick fewer friends.
+
 ## Optional chat shortcuts
 
 `/astra run 3 bots` starts a team with linked bot packs. `/astra link all` includes your backpack in Survival. `/astra link bots` shares between bots. `/astra link off` disconnects packs. `/astra inv all` opens the combined view.
 
 `/astra run 3` starts a team. `/astra run 100 speedrunner` starts a leader and 100 extra runners. `/astra team 3 auto` resizes the selected team. `/astra manhunt 100` starts a hunt. `/astra inv 100` opens helper slot 100. `/astra inv Astra_2` opens one inventory. `/astra log` shows activity. `/astra stop` stops the selected group. `/astra stop all` stops everything.
 
-Use exact bot names, including names such as `Dream_Bot`, for permitted vanilla commands, such as `/effect give Astra_2 minecraft:speed 60 0` and `/attribute Astra_2 minecraft:movement_speed base get`. Later groups use prefixes like `G2_`. Check **Edit bots** for the current leader’s name after a handoff.
+## Vanilla commands
+
+With commands enabled, **`@a` includes you, your guests and bots in every group**. This also applies to commands like `/kill @a`. AstraPlay gives each bot the `astraplay` tag when it spawns.
+
+| Goal | Type in chat |
+| --- | --- |
+| Bring all bots to you | `/tp @a[tag=astraplay] @s` |
+| Give everyone Speed for one minute | `/effect give @a minecraft:speed 60 0` |
+| Give Speed only to players without the bot tag | `/effect give @a[tag=!astraplay] minecraft:speed 60 0` |
+| Check each bot’s movement speed | `/execute as @a[tag=astraplay] run attribute @s minecraft:movement_speed base get` |
+| Highlight the nearest bot | `/effect give @a[tag=astraplay,sort=nearest,limit=1] minecraft:glowing 30 0` |
+
+For a single bot, use its exact name, for example `/effect give Astra_2 minecraft:speed 60 0`. Creator names can look like `Dream_Bot`. Later groups use prefixes like `G2_`. Check **Edit bots** for the current leader’s name after a handoff.
 
 Tested on Fabric Loader 0.20.1, Fabric API 0.141.7, Essential 1.5.3 and Lithium 0.21.4 in an isolated local client. The guest in the host test was simulated. The mod requires Loader 0.18.4 or later and Fabric API for 1.21.11. No Minecraft files, world saves, account credentials or third-party clients are included.
