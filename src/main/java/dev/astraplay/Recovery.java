@@ -17,7 +17,9 @@ final class Recovery {
     int reroutes;
     Recovery(Worker worker){w=worker;bot=w.bot;}
     void clear(){lastCheck=-10000;waypoint=null;until=0;}
-    private int stock() {
+    private int localProgress() {
+        // Teammates can change all 36 slots while this miner is blocked.
+        if(bot instanceof Avatar actor && actor.shared!=null)return actor.pickups;
         int value=0;
         for(ItemStack item:w.bag.inv.getNonEquipmentItems())if(!item.isEmpty())
             value+=item.getCount()*(1+item.getItem().hashCode());
@@ -27,7 +29,7 @@ final class Recovery {
         int t=bot.tickCount;
         if(w.boat.riding() || w.bridge.busy()){clear();return false;}
         if(until>t && waypoint!=null){
-            if(waypoint.distSqr(bot.blockPosition())>1.0){
+            if(Vec3.atBottomCenterOf(waypoint).distanceToSqr(bot.position())>.25){
                 w.action="Unsticking • new approach";
                 if(w.nav.go(waypoint,.5))return true;
             }
@@ -36,7 +38,7 @@ final class Recovery {
         if(t-lastCheck<10)return false;
         boolean fresh=t-lastCheck>50 || anchor==null;
         lastCheck=t;
-        int bag=stock();
+        int bag=localProgress();
         float progress=w.hands.progress();
         boolean breaking=w.hands.digging!=null && w.hands.digging.equals(dig) && progress>crack;
         dig=w.hands.digging;crack=progress;
@@ -47,9 +49,14 @@ final class Recovery {
             anchor=bot.position();anchorAt=progressAt=t;stock=bag;blocks=w.hands.mined;
             lastHit=w.combat.hits;attempts=0;return false;
         }
-        if(anchor.distanceToSqr(bot.position())>3.3){anchor=bot.position();anchorAt=t;}
+        // A jump into a wall is not a step up. Wait for a real landing.
+        var displacement=bot.position().subtract(anchor);
+        if(displacement.horizontalDistanceSqr()>3.3 ||
+                (bot.onGround() || bot.isInWater()) && Math.abs(displacement.y)>1.8){
+            anchor=bot.position();anchorAt=t;
+        }
         // Extended circling without obtaining anything should also invalidate a route.
-        if(t-anchorAt<100 && (t-progressAt<620 || !digAllowed))return false;
+        if(t-anchorAt<(digAllowed?60:100) && (t-progressAt<620 || !digAllowed))return false;
         boolean persistent=t-progressAt>185 || attempts>0;
         attempts++;reroutes++;
         anchorAt=t;anchor=bot.position();

@@ -101,9 +101,11 @@ final class Avatar extends ServerPlayer {
         if(drop!=null && !practice && (retired || !isAlive()))leftBehind.add(drop.getId());
         return drop;
     }
+    int pickups;
     java.util.function.Consumer<net.minecraft.world.entity.item.ItemEntity> onCollect;
     @Override public void onItemPickup(net.minecraft.world.entity.item.ItemEntity item) {
         super.onItemPickup(item);
+        pickups++;
         if(helper && onCollect!=null)onCollect.accept(item);
     }
     private Vec3 knockback;

@@ -213,6 +213,27 @@ public final class FullInventory {
         return false;
     }
 
+    // A miner doesn't count as "using" its pick in vanilla. Preserve other
+    // hands when pulling a tool into the common hotbar. One pass per swap.
+    int swapSlot(Avatar requester) {
+        int selected=0,locked=0;
+        for(var member:members) {
+            int bit=1<<member.getInventory().getSelectedSlot();
+            if(member!=requester)selected|=bit;
+            if(member.isUsingItem())locked|=bit;
+        }
+        int best=-1,lowest=Integer.MAX_VALUE;
+        for(int i=0;i<Inventory.SELECTION_SIZE;i++) {
+            if((locked&(1<<i))!=0)continue;
+            ItemStack held=items.get(i);
+            int cost=(selected&(1<<i))!=0?16:0;
+            if(!held.isEmpty())cost+=held.isDamageableItem()?8:2;
+            if(i!=requester.getInventory().getSelectedSlot())cost++;
+            if(cost<lowest){lowest=cost;best=i;}
+        }
+        return best;
+    }
+
     boolean inUse(int slot) {
         if(!Inventory.isHotbarSlot(slot))return false;
         for(var bot:members)if(bot.isUsingItem() && bot.getInventory().getSelectedSlot()==slot)return true;

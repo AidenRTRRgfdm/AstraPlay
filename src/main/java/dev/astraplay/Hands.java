@@ -37,6 +37,10 @@ final class Hands {
     float progress(){return progress;}
     void beforeTick() {
         if (digging!=null && bot.tickCount-lastDig>1) stop();
+        if(lastDig>=0 && bot.tickCount-lastDig>3 && bot instanceof Avatar) {
+            lastDig=-10;
+            bag.readyPick();
+        }
     }
 
     boolean unsafe(BlockPos p) {

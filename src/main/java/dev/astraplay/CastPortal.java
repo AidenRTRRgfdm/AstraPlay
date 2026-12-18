@@ -32,7 +32,7 @@ final class CastPortal {
         {{1,3}}
     };
     private static final List<Item> BLOCKS=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
-            Items.DIRT,Items.NETHERRACK,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.STONE,Items.BLACKSTONE);
+            Items.DIRT,Items.NETHERRACK,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.STONE,Items.DEEPSLATE,Items.BLACKSTONE);
     private final Worker w;
     private final ServerPlayer bot;
     private final ServerLevel world;
@@ -393,7 +393,7 @@ final class CastPortal {
                 w.action="Gathering casting blocks";
                 if(bot.tickCount-started>470){abort("not enough blocks");return;}
                 w.survey.protectedSite=site();
-                try{w.gather(Survey.Find.STONE);}finally{w.survey.protectedSite=null;}
+                try{w.gatherSupports();}finally{w.survey.protectedSite=null;}
                 lastStep=bot.tickCount;return;
             }
             ready=true;w.reset();step();

@@ -11,7 +11,8 @@ import net.minecraft.world.phys.Vec3;
 /** A short straight crossing with a known landing. Build from the last solid edge. */
 final class NetherBridge {
     private static final List<Item> BLOCKS=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
-            Items.BLACKSTONE,Items.NETHERRACK,Items.DIRT,Items.END_STONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE);
+            Items.BLACKSTONE,Items.NETHERRACK,Items.DIRT,Items.END_STONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,
+            Items.NETHER_BRICKS,Items.STONE,Items.DEEPSLATE);
     private final Worker worker;
     private BlockPos support,landing;
     private Direction direction;

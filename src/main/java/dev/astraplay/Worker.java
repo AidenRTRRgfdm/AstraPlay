@@ -36,13 +36,16 @@ final class Worker {
     final Survey survey;
     String action="Looking around";
     private Find job;
-    private BlockPos target,roam,step;
+    private BlockPos target,roam,step,previousCell,previousGoal;
+    private int leftCellAt;
     private int started, nextSearch, roamStart, heading, expires, pillarUntil, lastTunnel;
     private int delay, attempts, lastCloser;
     private double closest;
     private final Breathing breathing;
     private final java.util.Map<Integer,Integer> skipped=new java.util.HashMap<>();
     private int pickupId=-1,pickupStart,pickupUntil,workTick;
+    private int priorityId=-1,atDrop=-1;
+    boolean collectingPriority(){return priorityId>=0 && collecting(priorityId);}
     boolean collecting(int id){
         return pickupId==id && bot.tickCount<pickupUntil && bot.isAlive() && !bot.isRemoved();
     }
@@ -114,14 +117,14 @@ final class Worker {
 
     void reset() {
         hands.stop(); boat.stop(); bridge.clear(); target=roam=step=null; job=null; delay=attempts=nextSearch=pillarUntil=0;
-        survey.clear(); nav.reset(); world=bot.level();pickupUntil=0;
+        survey.clear(); nav.reset(); world=bot.level();pickupUntil=0;previousCell=null;
     }
 
     void replan(boolean persistent){
         if(persistent && target!=null)survey.skip(target);
         int id=pickupId;
         reset();pickupId=-1;
-        if(id>=0)skipped.put(id,bot.tickCount+240);
+        if(id>=0)skipped.put(id,bot.tickCount+(id==priorityId?24:240));
         heading=(heading+3)%8;
     }
 
@@ -180,7 +183,7 @@ final class Worker {
     boolean collect(Predicate<ItemStack> filter, int range) {return collect(filter,range,false);}
     boolean collect(Predicate<ItemStack> filter, int range,boolean leftover) {
         if (pickupId>=0 && bot.tickCount-pickupStart>110) {
-            skipped.put(pickupId,bot.tickCount+440);pickupId=-1;nav.reset();
+            skipped.put(pickupId,bot.tickCount+(priorityId==pickupId?24:440));pickupId=-1;nav.reset();
         }
         var drop=world.getEntitiesOfClass(ItemEntity.class,bot.getBoundingBox().inflate(range),
                 e->e.isAlive() && !PackSpace.left(e) && filter.test(e.getItem()) && canCollect(e.getId())
@@ -192,14 +195,16 @@ final class Worker {
     }
 
     boolean collectTarget(ItemEntity drop){
-        if(drop==null) {pickupId=-1;return false;}
-        if (pickupId!=drop.getId()) {
-            pickupId=drop.getId();pickupStart=bot.tickCount;
+        if(drop==null || !drop.isAlive()) {pickupId=-1;return false;}
+        boolean urgent=PackSpace.priority(drop.getItem()) && bot instanceof Avatar;
+        if (pickupId!=drop.getId() || urgent && bot.tickCount>=pickupUntil) {
+            pickupId=drop.getId();pickupStart=bot.tickCount;atDrop=-1;
+            priorityId=urgent?pickupId:-1;
             skipped.entrySet().removeIf(e->e.getValue()<=bot.tickCount);
         } else if (bot.tickCount-pickupStart>95 || drop.hasPickUpDelay() && drop.tickCount<8 && bot.tickCount-pickupStart>20) {
-            skipped.put(pickupId,bot.tickCount+300);pickupId=-1;nav.reset();return false;
+            skipped.put(pickupId,bot.tickCount+(urgent?24:300));pickupId=-1;nav.reset();return false;
         }
-        if(!drop.hasPickUpDelay() && bot.distanceToSqr(drop)<5 && !bag.makeRoom(drop.getItem())){
+        if(!urgent && !drop.hasPickUpDelay() && bot.distanceToSqr(drop)<5 && !bag.makeRoom(drop.getItem())){
             // Do not keep every teammate waiting at an uncollectible item.
             skipped.put(drop.getId(),bot.tickCount+60);pickupId=-1;
             action="Pack full • skipping "+drop.getItem().getItemName().getString();return false;
@@ -207,10 +212,28 @@ final class Worker {
         pickupUntil=bot.tickCount+10;
         if(survey.team!=null)survey.team.claim(this,pickupId);
         action="Picking up "+drop.getItem().getItemName().getString();
+        if(urgent && bag.space.withinReach(drop)){
+            if(drop.hasPickUpDelay())return true;
+            if(bag.space.takePriority(drop)){
+                pickupId=-1;nav.reset();return true;
+            }
+            // Allow the four-tick shared discard cooldown to expire. If
+            // pickup is still blocked, release the claim to another runner.
+            if(atDrop<0)atDrop=bot.tickCount;
+            if(bot.tickCount-atDrop<10)return true;
+            skipped.put(pickupId,bot.tickCount+24);pickupId=-1;nav.reset();
+            action="Pickup blocked • "+drop.getItem().getItemName().getString();
+            return false;
+        }
+        atDrop=-1;
         double dy=drop.getY()-bot.getY();
-        if(drop.position().subtract(bot.position()).horizontalDistance()<0.95 && dy>=-0.28 && dy<1.3) {
+        Vec3 offset=drop.position().subtract(bot.position());
+        if(offset.horizontalDistance()<0.95 && dy>=-0.28 && dy<1.3) {
+            // Vanilla picks items up within reach. Do not flip yaw on each
+            // side of a drop or walk off a ledge while waiting for it.
+            if(offset.horizontalDistanceSqr()<.12 && dy<.8)return true;
             Drive.look(bot,drop.position());
-            if(!drop.hasPickUpDelay()) Drive.steer(bot,drop.position().subtract(bot.position()),0.45,false,dy>0.8);
+            if(!drop.hasPickUpDelay())Drive.step(bot,offset,.45,dy>.8);
             return true;
         }
         if(dy< -1.3 && PackSpace.priority(drop.getItem()) && world.dimension()==net.minecraft.world.level.Level.NETHER) {
@@ -225,7 +248,7 @@ final class Worker {
         }
         if(dy>1.3 && bot.position().subtract(drop.position()).horizontalDistance()<1.6 && pillar())return true;
         if(!nav.go(drop.blockPosition(),0.18)) {
-            skipped.put(drop.getId(),bot.tickCount+240);pickupId=-1;nav.reset();return false;
+            skipped.put(drop.getId(),bot.tickCount+(urgent?24:240));pickupId=-1;nav.reset();return false;
         }
         return true;
     }
@@ -306,8 +329,12 @@ final class Worker {
             }
             return false;
         }
-        if(now-lastTunnel>3)step=null;
+        if(now-lastTunnel>3)step=previousCell=null;
         lastTunnel=now;
+        // Do not reverse a ledge detour on the first tick across the block
+        // boundary. Allow intentional backtracking once the goal changes.
+        BlockPos avoid=now-leftCellAt<24 && previousCell!=null && !previousCell.equals(goal) &&
+                previousGoal.distSqr(goal)<=4?previousCell:null;
         if(step!=null && (now>expires || step.equals(here) || Math.abs(step.getY()-here.getY())>2)) step=null;
         if (step==null) {
             double best=Double.POSITIVE_INFINITY;
@@ -319,7 +346,7 @@ final class Worker {
                     var land=Terrain.landing(world,here.relative(d),3);
                     if(land!=null && land.getY()<to.getY() && world.getFluidState(land).isEmpty())to=land;
                 }
-                if(!Terrain.floor(world,to.below()))continue;
+                if(to.equals(avoid) || !Terrain.floor(world,to.below()))continue;
                 // Do not step from a dry mine shaft into the middle of a
                 // flooded cave. Follow its bank until the stairs can resume.
                 if(dy<0 && !bot.isInWater() && world.getFluidState(to.below()).is(net.minecraft.tags.FluidTags.WATER) &&
@@ -344,7 +371,7 @@ final class Worker {
             double best=step==null?Double.MAX_VALUE:step.distSqr(goal);
             for(Direction d:Direction.Plane.HORIZONTAL) {
                 BlockPos next=here.relative(d);
-                if(!Terrain.floor(world,next.below()))continue;
+                if(next.equals(avoid) || !Terrain.floor(world,next.below()))continue;
                 if((!Terrain.open(world,next) && (!Hands.natural(world.getBlockState(next)) || hands.unsafe(next))) ||
                    (!Terrain.open(world,next.above()) && (!Hands.natural(world.getBlockState(next.above())) || hands.unsafe(next.above()))))continue;
                 double score=goal.distSqr(next);
@@ -365,7 +392,8 @@ final class Worker {
         if (Terrain.stand(world,step)) {
             Vec3 move=Vec3.atBottomCenterOf(step).subtract(bot.position());
             Drive.look(bot,Vec3.atCenterOf(step).add(0,0.7,0));
-            Drive.steer(bot,move,Math.min(0.82,Math.max(0.21,move.horizontalDistance()*1.45)),false,dy>0);
+            previousCell=here;previousGoal=goal;leftCellAt=now;
+            Drive.step(bot,move,Math.min(0.82,Math.max(0.21,move.horizontalDistance()*1.45)),dy>0);
             if(move.y< -0.28 && bot.isInWater()) Drive.submerge(bot);
             return true;
         }
@@ -396,11 +424,14 @@ final class Worker {
         }
         gather(Find.OBSIDIAN);return true;
     }
-    void gather(Find f) {
+    void gather(Find f) {gather(f,false);}
+    void gatherSupports() {gather(Find.STONE,true);}
+    private void gather(Find f,boolean supports) {
         int now=bot.tickCount;
         workTick=now;
         select(f);
-        if ((hands.digging==null || pickupId>=0) && collect(dropFor(f),7))return;
+        if ((hands.digging==null || pickupId>=0) && collect(supports?
+                s->s.is(ItemTags.STONE_TOOL_MATERIALS) || s.is(Items.STONE) || s.is(Items.DEEPSLATE):dropFor(f),7))return;
         if (now<delay) {action="Gathering "+f.label;return;}
         if(target!=null && (!world.isLoaded(target)|| !f.check.test(world.getBlockState(target)))) {
             target=null;survey.clear();step=null;nextSearch=0;
@@ -411,7 +442,7 @@ final class Worker {
             if (target!=null) {started=lastCloser=now;closest=target.distSqr(bot.blockPosition());attempts=0;return;}
         }
         if(target==null && now>=nextSearch) {
-            var placed=OreSupply.placeForMining(this,f);
+            var placed=supports?null:OreSupply.placeForMining(this,f);
             if(placed!=null){lockTarget(placed);action="Re-mining "+f.label;return;}
             int radius=switch(f){case LOG,DIAMOND,OBSIDIAN->48;case STONE->10;default->32;};
             int height=switch(f){case STONE->12;case IRON->32;case DIAMOND->70;case OBSIDIAN->48;default->17;};
@@ -440,7 +471,7 @@ final class Worker {
         double distance=target.distSqr(bot.blockPosition());
         if(distance<closest){closest=distance;lastCloser=now;}
         if (now-lastCloser>520 || now-started>4900 || attempts>5 || hands.unsafe(target)) {abandon();return;}
-        if (hands.mine(target,f==Find.STONE)) {
+        if (hands.mine(target,f==Find.STONE && !supports)) {
             // The route timeout measures travel. An in-range slow break on
             // obsidian can last longer than the entire travel timeout.
             lastCloser=now;

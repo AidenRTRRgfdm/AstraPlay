@@ -17,7 +17,8 @@ final class PackSpace {
     private static final Set<Item> CLUTTER=Set.of(Items.ROTTEN_FLESH,Items.POISONOUS_POTATO,
             Items.WHEAT_SEEDS,Items.SNOWBALL,Items.BEETROOT_SEEDS,Items.LEAF_LITTER);
     private static final Set<Item> RUBBLE=Set.of(Items.DIRT,Items.COARSE_DIRT,Items.NETHERRACK,Items.ANDESITE,
-            Items.DIORITE,Items.GRANITE,Items.TUFF,Items.STONE,Items.BASALT,Items.DEEPSLATE);
+            Items.DIORITE,Items.GRANITE,Items.TUFF,Items.STONE,Items.BASALT,Items.DEEPSLATE,
+            Items.NETHER_BRICKS,Items.GRASS_BLOCK,Items.SOUL_SOIL,Items.SOUL_SAND);
     private static final Set<Item> STONE=Set.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,Items.BLACKSTONE);
     private static final Set<Item> PROGRESS=Set.of(Items.BLAZE_ROD,Items.BLAZE_POWDER,
             Items.ENDER_PEARL,Items.ENDER_EYE,Items.OBSIDIAN);
@@ -91,11 +92,12 @@ final class PackSpace {
         boolean endStock=wanted.is(Items.END_STONE) && bag.bot.level().dimension()==net.minecraft.world.level.Level.END &&
                 bag.link!=null && bag.link.running() && inv.countItem(Items.END_STONE)<24;
         int keepBlocks=routine?128:32,keepCrafting=routine?64:16;
-        int blocks=0,stone=0,smooth=0;
+        int blocks=0,stone=0,smooth=0,bricks=0;
         for(var s:inv.getNonEquipmentItems())if(plain(s)){
             if(STONE.contains(s.getItem())){stone+=s.getCount();blocks+=s.getCount();}
             else if(RUBBLE.contains(s.getItem()))blocks+=s.getCount();
             if(s.is(Items.STONE))smooth+=s.getCount();
+            if(s.is(Items.NETHER_BRICKS))bricks+=s.getCount();
         }
         int best=-1,score=Integer.MAX_VALUE;
         for(int i=N-1;i>=0;i--){
@@ -103,6 +105,7 @@ final class PackSpace {
             if(i==inv.getSelectedSlot() || bag.busy(i) || !plain(s) || s.is(wanted.getItem()))continue;
             int rank;
             if(clutter(s))rank=0;
+            else if(s.is(Items.NETHER_BRICKS) && bricks-s.getCount()>=128)rank=1;
             else if(s.is(Items.STONE) && smooth-s.getCount()>=128)rank=1;
             else if(RUBBLE.contains(s.getItem()) && blocks-s.getCount()>=keepBlocks)rank=2;
             else if(STONE.contains(s.getItem()) && stone-s.getCount()>=keepCrafting && blocks-s.getCount()>=keepBlocks)rank=3;
@@ -176,6 +179,23 @@ final class PackSpace {
         if(!compact())drop(disposable(ItemStack.EMPTY),ItemStack.EMPTY);
     }
 
+    // Finish a targeted pickup in the same server tick that frees its
+    // slot. Otherwise another miner's rubble can fill it before the next
+    // inventory scan. Vanilla still checks pickup delay and ownership.
+    boolean withinReach(ItemEntity entity) {
+        return entity.level()==bag.bot.level() &&
+                bag.bot.getBoundingBox().inflate(1,.5,1).intersects(entity.getBoundingBox());
+    }
+    boolean takePriority(ItemEntity entity) {
+        if(!eligible() || !entity.isAlive() || entity.hasPickUpDelay() || left(entity) ||
+                entity.isInLava() || !withinReach(entity))return false;
+        var stack=entity.getItem();
+        if(!priority(stack) || enough(stack) || !makeRoom(stack))return false;
+        int count=stack.getCount();
+        entity.playerTouch(bag.bot);
+        return !entity.isAlive() || entity.getItem().getCount()<count;
+    }
+
     void checkNearby(){
         if(!eligible() || look>bag.bot.tickCount)return;
         look=bag.bot.tickCount+8;
@@ -192,7 +212,7 @@ final class PackSpace {
                     left(entity) || entity.isInLava() || !reach.intersects(entity.getBoundingBox()))continue;
             if(enough(entity.getItem()))continue;
             urgent=true;
-            if(makeRoom(entity.getItem()))entity.playerTouch(bag.bot);
+            takePriority(entity);
         }
         if(urgent)return;
         if(backoff>bag.bot.tickCount)return;
