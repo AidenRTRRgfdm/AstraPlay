@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.4.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.5.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,7 +37,17 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## Explore and speedruns in 1.5.4
+## Give a goal in 1.5.5
+
+Start a group, then press **J → Goal** or type `/astra goal` and press Enter. Chat opens with the command filled in. Add one instruction and press Enter again. Press Tab for examples.
+
+- `/astra goal get 8 logs` asks the leader to collect eight more logs.
+- `/astra goal explore north` starts exploring north. Terrain can change the route.
+- `/astra goal status` checks progress. `/astra goal clear` cancels the order and resumes the selected mode.
+
+These prompts work locally. In a GPT-6.3 Astra group, `/astra goal ai focus on food while low on health` sends your words to the host’s Codex CLI for one strategy decision. It counts toward the group’s request limit. Leave private information out of the prompt.
+
+## Explore and speedruns
 
 - **Play as me → Explore** can walk on solid leaves. When your feet straddle a gap in the canopy, it crouches onto a supporting leaf before turning. If you stay blocked on foot for about a second, Explore tries another direction.
 - Bots approach a live End portal in separate lanes and stop pushing each other near the frame. Helpers look for the active portal even if the leader entered from a corner.
@@ -65,7 +75,7 @@ With commands enabled, type `/tp @a[tag=astraplay] @s` in chat to bring bots fro
 2. Enter `/model` in Codex to check whether [GPT-6.3 Astra is available on your account](https://learn.chatgpt.com/docs/models). Restart your launcher after installing the CLI.
 3. In Minecraft, select **J → GPT-6.3 Astra** before starting a group. Open **J → Activity → Astra plans** to see the decisions. The calls use temporary CLI sessions and do not create a sidebar chat.
 
-The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The mod leaves out chat, player names, seed and exact coordinates. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. The response can select an action from a fixed list. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
+The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The automatic summary omits chat, player names, seed and exact coordinates. Only an explicit `/astra goal ai` adds your prompt text. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. The response can select an action from a fixed list. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
 
 ## Multiplayer and skins
 
