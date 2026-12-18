@@ -66,7 +66,7 @@ final class Navigator {
         route.clear();
         ServerLevel w=bot.level();
         BlockPos start=BlockPos.containing(bot.getX(),bot.getY()+0.15,bot.getZ());
-        if (!Terrain.stand(w,start) && bot.onGround() && Terrain.stand(w,start.above())) start=start.above();
+        if (!Terrain.walkable(w,start) && bot.onGround() && Terrain.walkable(w,start.above())) start=start.above();
         PriorityQueue<Node> heap = new PriorityQueue<>(Comparator.comparingDouble(Node::score));
         Map<BlockPos,Double> best=new HashMap<>();
         Node root=new Node(start,null,0,0), near=root;
@@ -96,7 +96,7 @@ final class Navigator {
                 boolean diag=dx!=0 && dz!=0;
                 if (diag && (!Terrain.open(w,p.offset(dx,0,0)) || !Terrain.open(w,p.offset(0,0,dz))
                         || !Terrain.open(w,p.offset(dx,1,0)) || !Terrain.open(w,p.offset(0,1,dz)))) continue;
-                BlockPos next=Terrain.landing(w,side,3);
+                BlockPos next=Terrain.landing(w,side,3,true);
                 if(next==null && !diag && bot instanceof Avatar a && !a.practice && DoorTravel.walkable(w,side))next=side;
                 if (next==null || avoid.containsKey(next)) continue;
                 if(w.getBlockState(next.below()).is(Blocks.NETHER_BRICK_FENCE))continue;
@@ -133,8 +133,39 @@ final class Navigator {
         return false;
     }
 
+    // A player's feet can overlap leaves while the center is above a gap.
+    // Start on the side already holding the player up, even if the intended
+    // course points across the empty block. Never walk into the hole first.
+    private boolean regainFooting(BlockPos goal){
+        if(!bot.onGround() || bot.isInWater() || bot.isPassenger())return false;
+        var world=bot.level();
+        var here=bot.blockPosition();
+        if(!world.getBlockState(here.below()).isAir())return false;
+        var box=bot.getBoundingBox();
+        BlockPos best=null;
+        double score=Double.MAX_VALUE;
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+            if(x==0 && z==0)continue;
+            var q=here.offset(x,0,z);
+            if(box.maxX<=q.getX() || box.minX>=q.getX()+1 || box.maxZ<=q.getZ() || box.minZ>=q.getZ()+1 ||
+                    !Terrain.walkable(world,q) || !world.getFluidState(q.below()).isEmpty() ||
+                    !world.getBlockState(q.below()).is(net.minecraft.tags.BlockTags.LEAVES) ||
+                    portal(world,q) || exclusion!=null && exclusion.level()==world && exclusion.reserved(q))continue;
+            double cost=Vec3.atBottomCenterOf(q).distanceToSqr(bot.position())+.1*estimate(q,goal);
+            if(cost<score){best=q;score=cost;}
+        }
+        if(best==null)return false;
+        route.clear();nextPlan=0;
+        var feet=Vec3.atBottomCenterOf(best);
+        Drive.look(bot,feet.add(0,1.4,0));
+        Drive.sneak(bot,true);
+        Drive.step(bot,feet.subtract(bot.position()),.92,false);
+        return true;
+    }
+
     private boolean go(BlockPos goal, double stop,Vec3 aim) {
         if (goal==null) return false;
+        if(regainFooting(goal))return true;
         int now=bot.tickCount;
         if (destination==null || destination.distSqr(goal)>1.01 || stop!=range || approaching!=(aim!=null)) {
             reset();
@@ -165,7 +196,7 @@ final class Navigator {
         }
         if (route.isEmpty()) {
             Vec3 dif=Vec3.atBottomCenterOf(goal).subtract(bot.position());
-            if (aim==null && dif.horizontalDistance()<1.5 && dif.y>=-3 && dif.y<=1.1 && Terrain.stand(bot.level(),goal) &&
+            if (aim==null && dif.horizontalDistance()<1.5 && dif.y>=-3 && dif.y<=1.1 && Terrain.walkable(bot.level(),goal) &&
                     !bot.level().getBlockState(goal.below()).is(Blocks.NETHER_BRICK_FENCE) &&
                     dif.horizontalDistance()>Math.max(0.13,stop)) {
                 Drive.look(bot,Vec3.atBottomCenterOf(goal).add(0,1.3,0));

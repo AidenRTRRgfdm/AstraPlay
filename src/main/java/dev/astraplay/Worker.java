@@ -5,14 +5,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
-import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -26,6 +24,7 @@ final class Worker {
     final Bag bag;
     final Gear gear;
     final BoatTravel boat;
+    final EndEntry endEntry=new EndEntry();
     final EndLanding endLanding=new EndLanding();
     final FortressDescent stairs=new FortressDescent();
     final NetherBridge bridge=new NetherBridge(this);
@@ -116,7 +115,7 @@ final class Worker {
     }
 
     void reset() {
-        hands.stop(); boat.stop(); bridge.clear(); target=roam=step=null; job=null; delay=attempts=nextSearch=pillarUntil=0;
+        hands.stop(); boat.stop(); bridge.clear(); endEntry.clear(); target=roam=step=null; job=null; delay=attempts=nextSearch=pillarUntil=0;
         survey.clear(); nav.reset(); world=bot.level();pickupUntil=0;previousCell=null;
     }
 
@@ -258,8 +257,21 @@ final class Worker {
         heading=course; roam=null;
     }
 
+    private Vec3 exploreOrigin;
+    private int lastExplore=-100,exploreProgress;
     void explore() {
         int now=bot.tickCount;
+        if(!(bot instanceof Avatar) && bot.onGround() && !bot.isInWater()){
+            // On foot, switch bearings after a second of pushing into the
+            // same obstacle. Do not dig or hold the controls after handoff.
+            if(now-lastExplore>10 || exploreOrigin==null || bot.position().subtract(exploreOrigin).horizontalDistanceSqr()>.49){
+                exploreOrigin=bot.position();exploreProgress=now;
+            } else if(now-exploreProgress>=20){
+                heading=(heading+3)%8;roam=null;nav.reset();exploreProgress=now;
+                action="Exploring • trying another direction";
+            }
+            lastExplore=now;
+        }
         if(roam==null || now-roamStart>180 || roam.distSqr(bot.blockPosition())<5) {
             double angle=heading*Math.PI/4;
             BlockPos start=bot.blockPosition();
@@ -267,9 +279,9 @@ final class Worker {
             roamStart=now;
             for (int offset=0;offset<=8;offset++) {
                 BlockPos p=roam.above(offset);
-                if(Terrain.stand(world,p)) {roam=p;break;}
+                if(Terrain.walkable(world,p)) {roam=p;break;}
                 p=roam.below(offset);
-                if(Terrain.stand(world,p)) {roam=p;break;}
+                if(Terrain.walkable(world,p)) {roam=p;break;}
             }
         }
         if(boat.travel(roam))return;
@@ -431,7 +443,7 @@ final class Worker {
         workTick=now;
         select(f);
         if ((hands.digging==null || pickupId>=0) && collect(supports?
-                s->s.is(ItemTags.STONE_TOOL_MATERIALS) || s.is(Items.STONE) || s.is(Items.DEEPSLATE):dropFor(f),7))return;
+                s->NetherBridge.BLOCKS.contains(s.getItem()):dropFor(f),7))return;
         if (now<delay) {action="Gathering "+f.label;return;}
         if(target!=null && (!world.isLoaded(target)|| !f.check.test(world.getBlockState(target)))) {
             target=null;survey.clear();step=null;nextSearch=0;
@@ -502,10 +514,7 @@ final class Worker {
     }
 
     boolean pillar() {
-        Item block=null;
-        for(Item item:List.of(Items.DIRT,Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,Items.NETHERRACK,Items.END_STONE)) {
-            if (bag.has(item)) {block=item;break;}
-        }
+        var block=NetherBridge.material(bag);
         if (block==null) return false;
         BlockPos feet=bot.blockPosition();
         if(!Terrain.open(world,feet.above(2)))return false;

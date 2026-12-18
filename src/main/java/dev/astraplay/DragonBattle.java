@@ -3,14 +3,12 @@ package dev.astraplay;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
-import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -383,13 +381,13 @@ final class DragonBattle {
         Vec3 aim=Vec3.atBottomCenterOf(bridge.above()).subtract(bot.position());
         if(Terrain.floor(bot.level(),bridge)) {
             if(aim.horizontalDistance()<0.24)bridge=null;
-            else Drive.steer(bot,aim,0.35,false,false);
+            else Drive.step(bot,aim,0.35,false);
             return true;
         }
         Drive.look(bot,Vec3.atCenterOf(bridge.relative(d.getOpposite())).relative(d,0.5));
-        for(Item i:List.of(Items.COBBLESTONE,Items.DIRT,Items.COBBLED_DEEPSLATE,Items.END_STONE,Items.NETHERRACK,Items.NETHER_BRICKS,Items.STONE)) {
-            if(!bag.has(i))continue;
-            if(!w.hands.place(i,bridge) && aim.horizontalDistance()>0.36)Drive.steer(bot,aim,0.22,false,false);
+        var block=NetherBridge.material(bag);
+        if(block!=null) {
+            if(!w.hands.place(block,bridge) && aim.horizontalDistance()>0.36)Drive.step(bot,aim,0.22,false);
             Drive.sneak(bot,true);return true;
         }
         w.action="Needs bridging blocks";return true;
