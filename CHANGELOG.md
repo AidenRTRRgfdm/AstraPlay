@@ -1,5 +1,12 @@
 # AstraPlay releases
 
+## 1.5.4 · Minecraft Java 1.21.11
+
+- **Play as me → Explore** can walk on solid leaves. When your feet straddle a gap in the canopy, it crouches onto a supporting leaf before turning. If you stay blocked on foot for about a second, Explore tries another direction.
+- Bots approach a live End portal in separate lanes and stop pushing each other near the frame. Helpers look for the active portal even if the leader entered from a corner.
+- Runners can take the stairs beside the spawner or spend up to three blocks to build steps from a low side aisle. They need solid ground, headroom and a clear place to put each block.
+- Bots can build with more materials, including raw deepslate from Silk Touch, tuff and stronghold stone bricks. They use blocks they already carry before requesting team supplies.
+
 ## 1.5.3 · Minecraft Java 1.21.11
 
 - Runners heading to a distant stronghold now aim for nearby steps in separate lanes. At a tight crossing, teammates briefly stop pushing each other.

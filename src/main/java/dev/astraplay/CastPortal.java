@@ -31,8 +31,6 @@ final class CastPortal {
         {{0,3},{2,0},{2,1},{2,2},{1,-1}},
         {{1,3}}
     };
-    private static final List<Item> BLOCKS=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
-            Items.DIRT,Items.NETHERRACK,Items.ANDESITE,Items.GRANITE,Items.DIORITE,Items.STONE,Items.DEEPSLATE,Items.BLACKSTONE);
     private final Worker w;
     private final ServerPlayer bot;
     private final ServerLevel world;
@@ -144,8 +142,8 @@ final class CastPortal {
         return true;
     }
     boolean needsBlocks(){return !ready && stock()<needed;}
-    int stock(){return w.bag.count(s->BLOCKS.contains(s.getItem()));}
-    private Item block() {for(Item item:BLOCKS)if(w.bag.has(item))return item;return null;}
+    int stock(){return w.bag.count(s->NetherBridge.BLOCKS.contains(s.getItem()));}
+    private Item block() {return NetherBridge.material(w.bag);}
     private boolean lava(BlockPos p) {
         return world.isLoaded(p) && Survey.Find.LAVA.check.test(world.getBlockState(p)) && Terrain.open(world,p.above());
     }

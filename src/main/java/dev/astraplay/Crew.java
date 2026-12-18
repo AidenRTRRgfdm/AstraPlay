@@ -134,6 +134,18 @@ final class Crew implements AutoCloseable {
         }
     }
 
+    // Give the team the live portal while the leader is still approaching.
+    // Don't restart helpers already walking up a lane when the leader crosses.
+    void enterEnd(Worker starter,ServerLevel world,BlockPos center){
+        if(starter!=lead || center==null)return;
+        for(var m:members)if(m.bot.level()==world && !center.equals(m.portal)){
+            m.clearPost();m.w.reset();m.w.combat.release();m.bot.stopUsingItem();
+            m.fighting=m.delivering=false;m.exit=m.waitingSpot=null;
+            m.crossing=null;m.portal=center;
+            if(m.bot.blockPosition().distSqr(center)<=100)m.bot.crossing();
+        }
+    }
+
     Crew(Session s) {
         session=s;lead=s.first;player=lead.bot;
         fortresses=s.supplies.fortresses;
@@ -393,9 +405,7 @@ final class Crew implements AutoCloseable {
             var gate=PortalTransit.near(lastWorld,lastPoint);
             if(gate!=null && player.level().dimension()!=Level.END)crossTogether(lead,gate);
             else if(player.level().dimension()==Level.END) {
-                for(var m:members)if(m.bot.level()==lastWorld) {
-                    m.crossing=null;m.portal=lastPoint;m.w.reset();m.clearPost();
-                }
+                enterEnd(lead,lastWorld,EndEntry.find(lastWorld,lastPoint));
             }
             passage=null;lastWorld=player.level();planAt=0;
         } else if(session.self && session.runner==null && !player.isOnPortalCooldown() && PortalTransit.lit(player.level(),player.blockPosition())) {
@@ -429,7 +439,7 @@ final class Crew implements AutoCloseable {
             int index=(first+k)%n;
             Member m=members.get(index);
             try {
-                boolean action=m.w.endLanding.active() || EndLanding.arriving(m.bot) || m.bot.isInWater() || m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
+                boolean action=m.w.endEntry.active(m.bot.tickCount) || m.w.endLanding.active() || EndLanding.arriving(m.bot) || m.bot.isInWater() || m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
                     m.bot.blockPosition().distSqr(m.portal)<9) || m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
                     currentSite!=null && currentSite.level()==m.bot.level() && currentSite.near(m.bot.position(),.15);
                 boolean due=(m.bot.tickCount+m.slot)%2==0;
@@ -862,16 +872,17 @@ final class Crew implements AutoCloseable {
             var site=prioritySite(this);
             if(site!=null) {yieldToBuilder(site);return;}
             if(assigned!=null){clearPost();w.reset();}
-            if(portal!=null && bot.level()!=player.level()){
+            if(portal!=null && bot.level().dimension()==Level.OVERWORLD){
                 w.begin();
                 if(w.escapeHazard())return;
-                w.action="Following through End portal";
-                Vec3 d=Vec3.atBottomCenterOf(portal).subtract(bot.position());
-                if(d.horizontalDistance()<1.6 && Math.abs(d.y)<2 &&
-                   Terrain.clear(bot,Vec3.atBottomCenterOf(portal).add(0,1,0))) {
-                    if(d.horizontalDistance()>0.16)bot.steer(d,0.6,false,d.y>0.4);
-                } else if(!w.recovery.check(null,false) && !w.travel(portal,0.25,false))w.nav.reset();
-                return;
+                if(!bot.level().isLoaded(portal)){
+                    w.action="Returning to End portal";
+                    if(!w.travel(portal,5,true))w.nav.reset();
+                    return;
+                }
+                if(EndEntry.approach(w,portal))return;
+                if(EndEntry.find(bot.level(),portal)==null)portal=null;
+                else {w.nav.go(portal,3);return;}
             }
             if(job==Job.SPEEDRUNNER) {
                 if(last!=job){w.reset();last=job;AstraPlay.note(bot.getPlainTextName()+" • Speedrunner");}

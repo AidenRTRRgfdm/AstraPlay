@@ -4,7 +4,6 @@ import net.minecraft.nbt.CompoundTag;
 
 import net.minecraft.server.level.ServerPlayer;
 
-import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -23,8 +22,6 @@ final class PortalBuilder {
     private final BlockPos center,stand;
     private final Direction front,right;
     private int failures,wait,supplyUntil;
-    private static final List<Item> FILL=List.of(Items.DIRT,Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
-        Items.NETHERRACK,Items.ANDESITE,Items.DIORITE,Items.GRANITE,Items.STONE,Items.DEEPSLATE,Items.BLACKSTONE);
     boolean needsBlocks(){return supplyUntil>0;}
     private int missingSupports(){
         int n=0;
@@ -113,11 +110,6 @@ final class PortalBuilder {
     PortalBuilder resume(Worker next){return new PortalBuilder(next,stand,front);}
     PortalSite site(){return new PortalSite(bot,center,stand);}
     BlockPos entrance() {return center;}
-    private Item spare() {
-        for(Item i:FILL)
-            if(w.bag.has(i)) return i;
-        return null;
-    }
 
     private boolean clear(BlockPos p) {
         var s=level.getBlockState(p);
@@ -135,7 +127,7 @@ final class PortalBuilder {
         if(level.getBlockState(center).is(Blocks.NETHER_PORTAL)) {lit=true;return;}
         if(failures>85) {stalled=true;w.action="Looking for a clearer build site";return;}
         if(wait>0){wait--;return;}
-        if(w.bag.count(s->FILL.contains(s.getItem()))<missingSupports()) {
+        if(w.bag.count(s->NetherBridge.BLOCKS.contains(s.getItem()))<missingSupports()) {
             if(supplyUntil==0){supplyUntil=bot.tickCount+410;w.reset();}
             if(bot.tickCount>supplyUntil){stalled=true;w.action="Missing corner blocks";return;}
             w.survey.protectedSite=site();
@@ -166,12 +158,12 @@ final class PortalBuilder {
             if(level.getBlockState(p).is(Blocks.OBSIDIAN) || corner && Terrain.floor(level,p))continue;
             if(!clear(p))return;
             if(y==0 && !Terrain.floor(level,p.below())) {
-                Item fill=spare();
+                Item fill=NetherBridge.material(w.bag);
                 if(fill==null || !w.hands.place(fill,p.below()))failures++;
                 else failures=0;
                 return;
             }
-            Item material=corner?spare():Items.OBSIDIAN;
+            Item material=corner?NetherBridge.material(w.bag):Items.OBSIDIAN;
             if(material==null || !w.bag.has(material)) {w.action=corner?"Need scaffold blocks":"Need more obsidian";failures++;return;}
             if(w.hands.place(material,p)) {failures=0;wait=2;return;}
             if(y>=3 && Terrain.open(level,stand) && w.pillar()) {failures++;return;}

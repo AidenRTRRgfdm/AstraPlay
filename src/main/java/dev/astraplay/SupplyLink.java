@@ -39,8 +39,8 @@ final class SupplyLink {
         Items.STICK,Items.IRON_INGOT,Items.RAW_IRON,Items.FLINT,Items.GRAVEL,Items.DIAMOND,
         Items.OBSIDIAN,Items.ENDER_PEARL,Items.ENDER_EYE,Items.BLAZE_ROD,Items.BLAZE_POWDER,
         Items.FEATHER,Items.STRING,Items.ARROW,Items.WHEAT,Items.HAY_BLOCK,Items.CRAFTING_TABLE,
-        Items.FURNACE,Items.DIRT,Items.NETHERRACK,Items.STONE,Items.TUFF,Items.ANDESITE,Items.GRANITE,
-        Items.DIORITE,Items.SAND,Items.SANDSTONE,Items.GOLD_INGOT,Items.RAW_GOLD,Items.GOLD_NUGGET);
+        Items.FURNACE,Items.SAND,Items.GOLD_INGOT,Items.RAW_GOLD,Items.GOLD_NUGGET);
+    private static final Set<Item> SUPPORTS=Set.copyOf(NetherBridge.BLOCKS);
     static final Mode DEFAULT=Mode.FULL;
     final FortressRoute fortresses=new FortressRoute();
     final StrongholdTravel.Search strongholds=new StrongholdTravel.Search();
@@ -169,7 +169,7 @@ final class SupplyLink {
         return !s.isEmpty() && s.getComponentsPatch().isEmpty() && !s.isEnchanted();
     }
     static boolean supply(ItemStack s) {
-        return simple(s) && s.isStackable() && (MATERIALS.contains(s.getItem()) || OreSupply.ore(s) ||
+        return simple(s) && s.isStackable() && (MATERIALS.contains(s.getItem()) || SUPPORTS.contains(s.getItem()) || OreSupply.ore(s) ||
             s.is(ItemTags.LOGS_THAT_BURN) || s.is(ItemTags.PLANKS) || s.is(ItemTags.COALS) ||
             s.is(ItemTags.STONE_TOOL_MATERIALS) || Bag.edible(s) && !s.is(Items.GOLDEN_APPLE)
                 && !s.is(Items.ENCHANTED_GOLDEN_APPLE));

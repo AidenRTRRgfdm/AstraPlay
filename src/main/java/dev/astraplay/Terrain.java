@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
@@ -51,15 +52,31 @@ final class Terrain {
     }
 
     static boolean stand(ServerLevel w, BlockPos p) {
-        return w.getWorldBorder().isWithinBounds(p) && open(w,p) && open(w,p.above()) &&
-            (floor(w,p.below()) || w.getFluidState(p).is(FluidTags.WATER));
+        return stand(w,p,false);
+    }
+
+    // A leaf has no sturdy upper face, but the player can walk on its
+    // collision box. Never use this exception for spawning or construction.
+    static boolean walkable(ServerLevel w,BlockPos p){return stand(w,p,true);}
+
+    private static boolean stand(ServerLevel w,BlockPos p,boolean walking){
+        if(!w.getWorldBorder().isWithinBounds(p) || !open(w,p) || !open(w,p.above()))return false;
+        var below=p.below();
+        if(floor(w,below) || w.getFluidState(p).is(FluidTags.WATER))return true;
+        if(!walking || !w.isInWorldBounds(below))return false;
+        var surface=w.getBlockState(below);
+        return surface.is(BlockTags.LEAVES) && surface.isCollisionShapeFullBlock(w,below) && !danger(surface);
     }
 
     static BlockPos landing(ServerLevel w, BlockPos p, int maxFall) {
-        if (!open(w,p)) return stand(w,p.above()) ? p.above() : null;
+        return landing(w,p,maxFall,false);
+    }
+
+    static BlockPos landing(ServerLevel w,BlockPos p,int maxFall,boolean walking){
+        if (!open(w,p)) return stand(w,p.above(),walking) ? p.above() : null;
         for (int i=0;i<=maxFall;i++) {
             BlockPos q = p.below(i);
-            if (stand(w,q)) return q;
+            if (stand(w,q,walking)) return q;
             if (!open(w,q)) break;
         }
         return null;

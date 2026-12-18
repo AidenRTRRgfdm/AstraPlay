@@ -1,10 +1,7 @@
 package dev.astraplay;
 
-import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -13,8 +10,6 @@ import net.minecraft.world.phys.Vec3;
  * reuse each real block as soon as it exists. Never assume the next tile is safe. */
 final class EndLanding {
     private static final BlockPos PAD=ServerLevel.END_SPAWN_POINT.below(2);
-    private static final List<Item> FILL=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,Items.END_STONE,
-        Items.NETHERRACK,Items.NETHER_BRICKS,Items.DIRT,Items.STONE,Items.BLACKSTONE,Items.GRANITE,Items.ANDESITE,Items.DIORITE);
     private BlockPos support;
     private int start,clearAt;
     private BlockPos spread;
@@ -71,7 +66,7 @@ final class EndLanding {
                 if(offset.horizontalDistance()>.27 && Terrain.stand(level,spread.above())){
                     w.action="Spreading out on the island";
                     Drive.look(a,a.getEyePosition().add(offset.x,0,offset.z));
-                    Drive.steer(a,offset,Math.min(.94,offset.horizontalDistance()*1.8),false,false);
+                    Drive.step(a,offset,Math.min(.94,offset.horizontalDistance()*1.8),false);
                     return true;
                 }
                 support=spread=null;w.nav.reset();w.recovery.clear();Drive.sneak(a,false);
@@ -95,21 +90,20 @@ final class EndLanding {
             }
             if(!floor(level,next)){
                 if(!level.getBlockState(next).isAir()){w.action="End path blocked";return true;}
-                Item item=null;
-                for(var block:FILL)if(w.bag.has(block)){item=block;break;}
+                var item=NetherBridge.material(w.bag);
                 if(item==null){w.action="Need blocks for End bridge";return true;}
                 w.action="Bridging to the End island";
                 Drive.look(a,Vec3.atCenterOf(support).add(-.5,0,0));
                 boolean placed=w.hands.place(item,next);
                 Drive.sneak(a,true);
-                if(!placed && aim.horizontalDistance()>.39)Drive.steer(a,aim,.22,false,false);
+                if(!placed && aim.horizontalDistance()>.39)Drive.step(a,aim,.22,false);
                 return true;
             }
             if(aim.horizontalDistance()<.27)support=next;
         }
         w.action="Leaving the End platform";
         Drive.look(a,a.getEyePosition().add(aim.x,0,aim.z));
-        Drive.steer(a,aim,Math.min(.9,aim.horizontalDistance()*1.9),false,false);
+        Drive.step(a,aim,Math.min(.9,aim.horizontalDistance()*1.9),false);
         return true;
     }
 }

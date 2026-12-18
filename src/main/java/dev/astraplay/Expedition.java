@@ -549,6 +549,7 @@ final class Expedition {
         ServerLevel world=a.level();
         w.action=end?"Entering the End":"Entering Nether portal";
         if(!world.isLoaded(p)) {w.travel(p,0.5,false);return;}
+        if(end && EndEntry.approach(w,p))return;
         if (!end) {
             var gate=PortalTransit.at(world,p);
             if(gate==null){portal=null;return;}
@@ -690,11 +691,15 @@ final class Expedition {
 
     private void stronghold() {
         ServerLevel world=a.level();
-        if(craftEyes())return;
-        if(a.isOnPortalCooldown() && netherHome!=null && a.tickCount-enterTime<40) {w.explore();return;}
+        if(destination!=null && world.isLoaded(destination) && !world.getBlockState(destination).is(Blocks.END_PORTAL))
+            destination=null;
+        if(destination==null && frame!=null && frame.distSqr(a.blockPosition())<100)
+            destination=EndEntry.find(world,frame);
         if(destination!=null && world.isLoaded(destination) && world.getBlockState(destination).is(Blocks.END_PORTAL)) {
             enter(destination,true);return;
         }
+        if(craftEyes())return;
+        if(a.isOnPortalCooldown() && netherHome!=null && a.tickCount-enterTime<40) {w.explore();return;}
         if(r.prepareEndKit())return;
         if(frame!=null && world.isLoaded(frame) && world.getBlockState(frame).is(Blocks.END_PORTAL_FRAME)) {
             activate(frame);return;

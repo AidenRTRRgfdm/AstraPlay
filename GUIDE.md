@@ -1,11 +1,11 @@
-# AstraPlay 1.5.3
+# AstraPlay 1.5.4
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.3.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.4.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -36,7 +36,8 @@ Minecraft downloads the skin images from its texture service. The mod includes a
 
 | Goal | In the J panel |
 | --- | --- |
-| Give Astra your controls | Pick **Play as me** in Survival. Movement keys take control back. Press **K** to open the stop confirmation. |
+| Give Astra your controls | Stand on foot in Survival and choose **J → Play as me → Explore**. Release movement, jump, attack and use while it starts. Press **W** to take control back, or **K** to open the stop confirmation. |
+| Explore a treetop | Explore can walk across solid leaves and will try another direction after about a second blocked on foot. If there is no walkable route, take control back and move to a clear spot. |
 | Add workers during a run | **Add bot**, or **Team** to choose a count and apply changes. |
 | Have them work together | **All Auto** keeps one leader on the run. Helpers split up to gather missing materials, carry supplies, escort workers and guard the portal. |
 | Run extra speedrunners | Choose up to **100** helpers, then **All speedrunners**. They keep their own routes, share nearby workbenches and pass spare supplies when close. For exactly 100 bots including a separate leader, choose 99 helpers. |
@@ -149,6 +150,8 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 On the way to a stronghold, nearby runners share a search and take separate paths. If they get stuck, they can cut stairs through natural blocks or bridge a short gap to a visible, solid landing. Give the group picks and spare building blocks. The route can still fail at deep ravines or lava. The bots remember the destination when you save and quit.
 
 Runners can pack their workbench, use spare stone picks to conserve iron and craft a bow and arrows on the stronghold route. Bring food, armor, arrows and spare building blocks.
+
+At an active End portal, the team fans out across the frame. Bots can take the stairs beside the spawner or build steps from a low side aisle with up to three blocks per lane. Watch **J → Activity** for **Building End portal steps**. The bots need clear space on a solid floor. If they lack supplies, add blocks through **J → Inventory**. Cobblestone, raw deepslate, tuff and ordinary stronghold stone bricks all work.
 
 Bots get temporary protection from shoving during crowded crossings. This applies only to bots. They sneak off the End platform along one shared bridge and use blocks from their packs. If **J → Activity** shows **Need blocks for End bridge**, add cobblestone or Nether bricks through **J → Inventory**.
 

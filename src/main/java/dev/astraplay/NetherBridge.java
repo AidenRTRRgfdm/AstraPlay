@@ -10,9 +10,24 @@ import net.minecraft.world.phys.Vec3;
 
 /** A short straight crossing with a known landing. Build from the last solid edge. */
 final class NetherBridge {
-    private static final List<Item> BLOCKS=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
+    // Non-falling, full blocks only. Silk Touch returns plain stone and deepslate.
+    static final List<Item> BLOCKS=List.of(Items.COBBLESTONE,Items.COBBLED_DEEPSLATE,
             Items.BLACKSTONE,Items.NETHERRACK,Items.DIRT,Items.END_STONE,Items.ANDESITE,Items.GRANITE,Items.DIORITE,
-            Items.NETHER_BRICKS,Items.STONE,Items.DEEPSLATE);
+            Items.NETHER_BRICKS,Items.STONE,Items.DEEPSLATE,Items.TUFF,Items.BASALT,Items.COARSE_DIRT,
+            Items.GRASS_BLOCK,Items.SOUL_SOIL,Items.SANDSTONE,Items.STONE_BRICKS,Items.CRACKED_STONE_BRICKS,
+            Items.MOSSY_STONE_BRICKS);
+    static Item material(Bag bag) {
+        // A full inventory may have no slot to withdraw the team's first choice.
+        int best=BLOCKS.size();
+        for(var stack:bag.inv.getNonEquipmentItems())if(!stack.isEmpty()) {
+            int index=BLOCKS.indexOf(stack.getItem());
+            if(index>=0 && index<best)best=index;
+        }
+        if(best<BLOCKS.size())return BLOCKS.get(best);
+        if(bag.link!=null && bag.link.active() && bag.link.mode()!=SupplyLink.Mode.FULL)
+            for(var block:BLOCKS)if(bag.has(block))return block;
+        return null;
+    }
     private final Worker worker;
     private BlockPos support,landing;
     private Direction direction;
@@ -39,8 +54,7 @@ final class NetherBridge {
             if(!world.getFluidState(floor).isEmpty())return false;
             if(Terrain.floor(world,floor)) {
                 if(i==1 || feet.distSqr(goal)>=start.distSqr(goal))return false;
-                int available=0;
-                for(var block:BLOCKS)if((available+=worker.bag.count(block))>=i-1)break;
+                int available=worker.bag.count(stack->BLOCKS.contains(stack.getItem()));
                 if(available<i-1)return false;
                 var team=worker.survey.team;
                 if(team!=null && !team.canBuildHere(worker))return false;
@@ -87,7 +101,8 @@ final class NetherBridge {
         if(!world.getBlockState(next).isAir()){clear();return false;}
         worker.action="Bridging to solid ground";
         Drive.look(a,Vec3.atCenterOf(support).relative(direction,.5));
-        for(var block:BLOCKS)if(worker.bag.has(block)) {
+        var block=material(worker.bag);
+        if(block!=null) {
             boolean placed=worker.hands.place(block,next);
             Drive.sneak(a,true);
             // A player must peek over the edge to see its side. Never step
