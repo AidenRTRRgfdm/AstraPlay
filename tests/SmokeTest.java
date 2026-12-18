@@ -6,6 +6,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -907,6 +908,211 @@ public class SmokeTest {
             System.out.println("OBSIDIAN PICKUP PASS obsidian, blaze rods, powder, pearls and eyes replaced debris and extra logs");
         }finally{host.getTextFilter().leave();}
         h.succeed();
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void exploreLeafEdge(GameTestHelper h){
+        var world=h.getLevel();
+        var start=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-60);
+        var leaves=Blocks.OAK_LEAVES.defaultBlockState().setValue(BlockStateProperties.PERSISTENT,true);
+        var host=huntRunner(world,"CanopyHost",Vec3.atBottomCenterOf(start).add(.211,0,.248));
+        var floor=start.below();
+        // The center is over air. Two edges of the player's hitbox rest on leaves.
+        for(var p:BlockPos.betweenClosed(floor.offset(-6,0,-6),floor.offset(6,0,6)))
+            if(!p.equals(floor))world.setBlock(p.immutable(),leaves,18);
+        try(var game=Session.start(93,host,Session.Mode.EXPLORE,false,true,null)){
+            game.first.setCourse(5);
+            if(!game.tick())h.fail("Explore stopped on the canopy");
+            var input=Drive.frame();
+            if(input==null || Math.hypot(input.left(),input.forward())<.1)
+                h.fail("Explore sent no movement while standing on two leaf edges");
+            if(!input.sneak() || input.forward()<=0 || Math.abs(input.yaw())>130)
+                h.fail("Explore aimed across a canopy hole instead of stepping onto the supporting edge");
+            if(Terrain.floor(world,floor.east()) || Terrain.stand(world,start.east()))h.fail("A leaf became a building or spawn support");
+            if(Terrain.stand(world,start))h.fail("Air became a walkable floor");
+        }finally{
+            host.getTextFilter().leave();
+            for(var p:BlockPos.betweenClosed(floor.offset(-6,0,-6),floor.offset(6,0,6)))
+                world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+        }
+        System.out.println("CANOPY PASS Explore supplied movement from two leaf edges");
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=220,skyAccess=true)
+    public void endPortalCrowd(GameTestHelper h) {
+        enterFromSide(h,EndRoom.CROWD);
+    }
+
+    @GameTest(maxTicks=220,skyAccess=true)
+    public void endPortalStep(GameTestHelper h) {
+        enterFromSide(h,EndRoom.STEP);
+    }
+
+    @GameTest(maxTicks=220,skyAccess=true)
+    public void endPortalStairs(GameTestHelper h) {
+        enterFromSide(h,EndRoom.STAIRS);
+    }
+
+    @GameTest(maxTicks=220,skyAccess=true)
+    public void endPortalDeepslate(GameTestHelper h) {
+        enterFromSide(h,EndRoom.DEEPSLATE);
+    }
+
+    @GameTest(maxTicks=320,skyAccess=true)
+    public void endPortalTeam(GameTestHelper h) {
+        enterFromSide(h,EndRoom.TEAM);
+    }
+
+    private enum EndRoom { CROWD, STEP, STAIRS, DEEPSLATE, TEAM }
+
+    // Exercise the actual leader handoff, scheduling and shared inventory.
+    private static void runGateTeam(GameTestHelper h,BlockPos center,BlockPos start,BlockPos target,Runnable clean) {
+        var world=h.getLevel();
+        int helpers=Boolean.parseBoolean(System.getenv("ASTRAPLAY_TEST_CROWD"))?100:6;
+        var camp=center.north(22).below(2);
+        for(var pos:BlockPos.betweenClosed(camp.offset(-12,-1,-12),camp.offset(12,-1,12)))
+            world.setBlock(pos.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var owner=huntRunner(world,"PortalHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(95,owner,Session.Mode.RUN,false,false,null);
+        Runnable close=()->{
+            game.close();owner.getTextFilter().leave();clean.run();
+            for(var pos:BlockPos.betweenClosed(camp.offset(-12,-1,-12),camp.offset(12,-1,12)))
+                world.setBlock(pos.immutable(),Blocks.AIR.defaultBlockState(),18);
+        };
+        try{
+            game.team.resize(helpers,Crew.Job.GUARD);
+            for(int i=0;game.team.pending()>0 && i<150;i++)game.team.tick();
+            if(game.team.size()!=helpers)h.fail("Portal staging area held "+game.team.size()+" helpers");
+            game.team.all(Crew.Job.SPEEDRUNNER);
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.keepOnClose();
+            for(var bot:game.actors()){
+                bot.snapTo(Vec3.atBottomCenterOf(start),0,0);
+                bot.connection.resetPosition();bot.setOnGround(true);
+                bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,320,9));
+            }
+            var trip=new net.minecraft.nbt.CompoundTag();
+            TaskState.put(trip,"End",target);
+            game.runner.trip.loadTask(trip);
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        var actors=game.actors();
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            try{
+                if(!game.tick())h.fail("Team stopped during portal handoff");
+                int missing=0;
+                for(var a:actors){
+                    if(!a.isAlive() || a.isRemoved() || a.isInLava())h.fail("Lost teammate at "+a.position());
+                    if(a.level()==world)missing++;
+                }
+                if(h.getTick()>=300)h.fail(missing+" stuck by End frame, leader "+game.first.action+
+                        " team "+game.team.lines().stream().limit(3).toList());
+                if(missing!=0)return;
+                if(actors.size()!=helpers+1 || !world.getBlockState(center.north(4)).is(Blocks.SPAWNER))
+                    h.fail("Lost portal spawner or runners");
+            }catch(RuntimeException|Error e){close.run();throw e;}
+            close.run();
+            System.out.println("END ENTRY PASS TEAM "+actors.size()+" Speed X runners through real portal in "+h.getTick()+" ticks");
+            h.succeed();
+        });
+    }
+
+    private static void enterFromSide(GameTestHelper h,EndRoom room) {
+        var world=h.getLevel();
+        // The floor extends outside the empty template. Give each fixture its
+        // own vertical space above the movement, mining and water tests.
+        var center=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-8-10*room.ordinal());
+        boolean stairs=room==EndRoom.STAIRS || room==EndRoom.TEAM;
+        boolean tall=stairs || room==EndRoom.DEEPSLATE;
+        int feet=tall?-2:room==EndRoom.STEP?-1:0;
+        int poolDepth=tall?2:1;
+        var stone=Blocks.STONE_BRICKS.defaultBlockState();
+        for(int x=-4;x<=6;x++)for(int z=-9;z<=4;z++)
+            world.setBlockAndUpdate(center.offset(x,feet-1,z),stone);
+        if(tall)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)
+            world.setBlockAndUpdate(center.offset(x,-poolDepth,z),stone);
+        if(stairs) {
+            // Vanilla portal room, rotated so the stairs climb to the south.
+            // The top middle stair is a spawner. Both outer lanes remain clear.
+            var stair=Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.SOUTH);
+            for(int x=-1;x<=1;x++)for(int d=3;d<=6;d++){
+                int top=Math.min(0,4-d);
+                for(int y=feet;y<top;y++)world.setBlockAndUpdate(center.offset(x,y,-d),stone);
+                world.setBlockAndUpdate(center.offset(x,top,-d),d==3?stone:stair);
+            }
+            world.setBlockAndUpdate(center.north(4),Blocks.SPAWNER.defaultBlockState());
+            for(int z=-9;z<=4;z++)for(int y=feet;y<=2;y++)world.setBlockAndUpdate(center.offset(5,y,z),stone);
+        }
+        for(var side:Direction.Plane.HORIZONTAL)for(int i=-1;i<=1;i++){
+            var frame=center.relative(side,2).relative(side.getClockWise(),i);
+            if(!tall)world.setBlockAndUpdate(frame.below(),stone);
+            world.setBlockAndUpdate(frame,Blocks.END_PORTAL_FRAME.defaultBlockState()
+                    .setValue(EndPortalFrameBlock.FACING,side.getOpposite()).setValue(EndPortalFrameBlock.HAS_EYE,true));
+        }
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
+            var p=center.offset(x,0,z);
+            world.setBlockAndUpdate(p.below(poolDepth+1),stone);
+            world.setBlockAndUpdate(p.below(poolDepth),Blocks.LAVA.defaultBlockState());
+            world.setBlockAndUpdate(p,Blocks.END_PORTAL.defaultBlockState());
+        }
+        // Everyone learned the same far corner, but approached from the east.
+        var target=center.offset(-1,0,-1);
+        var start=center.offset(stairs?4:5,feet,room==EndRoom.CROWD?1:0);
+        var runners=new java.util.ArrayList<Worker>();
+        Runnable close=()->{
+            for(var w:runners)((Avatar)w.bot).retire();
+            runners.clear();
+            // These blocks are too high for GameTest's template cleanup.
+            for(var p:BlockPos.betweenClosed(center.offset(-4,-3,-9),center.offset(6,2,4)))
+                if(!world.isEmptyBlock(p))world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+        };
+        if(room==EndRoom.TEAM){runGateTeam(h,center,start,target,close);return;}
+        try {
+            for(int i=0;i<(room==EndRoom.CROWD?4:1);i++){
+                var a=new Avatar(world,"Gate"+room+i,Vec3.atBottomCenterOf(start),false);
+                a.join();a.setOnGround(true);a.keepInventoryOnClose();
+                runners.add(new Worker(a));
+                if(room==EndRoom.STEP)a.getInventory().setItem(0,new ItemStack(Items.COBBLESTONE,4));
+                if(room==EndRoom.DEEPSLATE)a.getInventory().setItem(0,new ItemStack(Items.DEEPSLATE,6));
+                if(room==EndRoom.CROWD)a.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,240,9));
+            }
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        h.onEachTick(()->{
+            if(runners.isEmpty())return;
+            try {
+                boolean arrived=true;
+                for(var w:runners) {
+                    var a=w.bot;
+                    if(!a.isAlive() || a.isInLava())h.fail("Lost a runner at "+a.position());
+                    if(a.level().dimension()==net.minecraft.world.level.Level.END)continue;
+                    arrived=false;
+                    w.begin();
+                    if(!EndEntry.approach(w,target) || h.getTick()>=200)
+                        h.fail(room+" stalled at "+a.position().subtract(Vec3.atBottomCenterOf(center))+" "+w.action+
+                                " with "+w.bag.count(Items.COBBLESTONE)+" cobblestone and "+w.bag.count(Items.DEEPSLATE)+" deepslate");
+                }
+                if(!arrived)return;
+                if(room==EndRoom.STEP) {
+                    int steps=0;
+                    for(int z=-1;z<=1;z++)if(world.getBlockState(center.offset(3,-1,z)).is(Blocks.COBBLESTONE))steps++;
+                    if(steps!=1 || runners.getFirst().bag.count(Items.COBBLESTONE)!=3)
+                        h.fail("Expected a single Survival step outside the raised frame");
+                }
+                if(room==EndRoom.STAIRS && (!world.getBlockState(center.north(4)).is(Blocks.SPAWNER) ||
+                        runners.getFirst().hands.mined!=0))h.fail("Damaged the portal room instead of using the stairs");
+                if(room==EndRoom.DEEPSLATE) {
+                    int placed=0;
+                    for(var p:BlockPos.betweenClosed(center.offset(-4,feet,-9),center.offset(6,0,4)))
+                        if(world.getBlockState(p).is(Blocks.DEEPSLATE))placed++;
+                    if(placed<2 || placed>3 || runners.getFirst().bag.count(Items.DEEPSLATE)!=6-placed)
+                        h.fail("Expected two or three real deepslate blocks, found "+placed);
+                }
+            }catch(RuntimeException|Error e){close.run();throw e;}
+            close.run();
+            System.out.println("END ENTRY PASS "+room+" entered the End in "+h.getTick()+" ticks");
+            h.succeed();
+        });
     }
 
     @GameTest(maxTicks=300,skyAccess=true)
