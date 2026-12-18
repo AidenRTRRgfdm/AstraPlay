@@ -1,5 +1,15 @@
 # AstraPlay releases
 
+## 1.5.0 · Minecraft Java 1.21.11
+
+- Bots surface for air, swim toward a bank they can climb and resume work on land.
+- Miners can choose an Efficiency V iron pick over plain diamond for speed. They still use a suitable pick for obsidian and ore drops. They smelt Silk Touch iron ore and can craft a backup pick for cobblestone.
+- Runners try to keep two inventory slots free. Needed obsidian, rods, powder, pearls and eyes get priority. Bots can drop clutter and extra logs. As a last resort, they can drop a surplus stack of blaze rods or powder for a pearl or eye, keeping at least 32 of that item.
+- With 10 obsidian and flint and steel in the shared pack, one builder starts the portal before the team searches for lava.
+- Runners can dig stairs into a fortress below them before chasing distant blazes. At 13 Eyes of Ender they head back to the portal.
+- Only bots get temporary protection from shoving during crossings. They share a bridge off the End platform using their own blocks, including Nether bricks.
+- Bots spread out while waiting for the dragon to perch. When they have no shot, up to four miners can gather a reserve of 24 End stone, with a limit of eight each.
+
 ## 1.4.9 · Minecraft Java 1.21.11
 
 - Choose **Save and Quit** to keep your bots. Reopen the same world with the same account to resume active local groups. Paused groups stay paused.
