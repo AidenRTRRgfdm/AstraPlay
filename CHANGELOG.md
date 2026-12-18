@@ -1,5 +1,11 @@
 # AstraPlay releases
 
+## 1.4.7 · Minecraft Java 1.21.11
+
+- **Link packs → One inventory** gives a group of bots a single shared inventory, including armor, offhand, tools and the hotbar.
+- Open any bot or **All packs** to edit it. The group keeps its items after a leader change. Unlinking leaves the items with the lead bot.
+- Existing separate and material-sharing modes remain available. Human players keep their own items in One inventory mode.
+
 ## 1.4.6 · Minecraft Java 1.21.11
 
 - Invite one or more friends to be runners in the same Manhunt. Any runner can start the chase. Hunters divide their targets and keep chasing after a knockout.
