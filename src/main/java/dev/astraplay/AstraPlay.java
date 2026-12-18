@@ -34,7 +34,14 @@ public final class AstraPlay implements ModInitializer {
     public record View(boolean active,String mode,String activity,String stats,String control,UUID player,
                        boolean paused,boolean canWatch,boolean ai,boolean hud,String where,String stage,boolean self,boolean canTeam,List<String> helpers,int delivered,int pending,String sharingMode,int sharedItems,List<BotTarget> bots,int creatorFirst) {}
     private record Intent(MinecraftServer server,String line,long created) {}
-    private record Invitation(ServerPlayer host,ServerPlayer guest,boolean ai,int expiry) {}
+    private record HuntOptions(int hunters,boolean lethal,SupplyLink.Mode link) {}
+    private record Invitation(ServerPlayer host,List<ServerPlayer> waiting,List<ServerPlayer> accepted,
+                              boolean ai,int expiry,HuntOptions hunt) {
+        boolean includes(ServerPlayer p){return waiting.contains(p) || accepted.contains(p);}
+        String label(){return hunt==null?"Duel":"Manhunt";}
+    }
+    private static volatile List<String> huntFriends=List.of();
+    public static List<String> huntFriends(){return huntFriends;}
     private static final View IDLE=new View(false,"","","","",null,false,false,false,false,"","",false,false,List.of(),0,0,"",0,List.of(),CreatorSkins.OFF);
     private static volatile View display=IDLE;
     private static volatile Intent intent;
@@ -77,6 +84,26 @@ public final class AstraPlay implements ModInitializer {
         events=List.copyOf(list);
     }
 
+    /** Build a temporary selector list without registering avatars as connected accounts. */
+    public static List<ServerPlayer> selectorPlayers(MinecraftServer server,List<ServerPlayer> online) {
+        java.util.LinkedHashMap<UUID,ServerPlayer> players=null;
+        for(var level:server.getAllLevels()) {
+            for(ServerPlayer player:level.players()) {
+                if(!(player instanceof Avatar) || player.isRemoved() || !player.isAlive())continue;
+                if(players==null) {
+                    players=new java.util.LinkedHashMap<>();
+                    for(ServerPlayer real:online)players.put(real.getUUID(),real);
+                }
+                players.putIfAbsent(player.getUUID(),player);
+            }
+        }
+        return players==null ? online : List.copyOf(players.values());
+    }
+
+    static void reserveReturningHunters(MinecraftServer server,Consumer<CreatorSkins.Appearance> reserve) {
+        for(var group:games.values())if(group.hunt!=null && group.owner.level().getServer()==server)
+            group.hunt.reserveReturning(reserve);
+    }
     public static ServerPlayer namedBot(MinecraftServer server,String name) {
         if(!local(server))return null;
         for(Session s:games.values()) {
@@ -192,7 +219,7 @@ public final class AstraPlay implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server->{if(local(server))Lessons.load();});
         ServerTickEvents.START_SERVER_TICK.register(AstraPlay::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{
-            finish("World closed",false);CreatorSkins.clear();sharing=hasGuests=false;intent=null;invitation=null;events=List.of();plans=List.of();
+            finish("World closed",false);CreatorSkins.clear();sharing=hasGuests=false;huntFriends=List.of();intent=null;invitation=null;events=List.of();plans=List.of();
         });
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->{
             if(!local(server) || server.isSingleplayerOwner(handler.player.nameAndId()))return;
@@ -209,10 +236,19 @@ public final class AstraPlay implements ModInitializer {
             // Network disconnect can arrive while the server is iterating its tracked entities.
             ServerPlayer left=handler.player;
             server.execute(()->{
-                if(invitation!=null && (left==invitation.host || left==invitation.guest))invitation=null;
-                for(var group:List.copyOf(games.values()))if(left==group.owner || left==group.friend)
-                    end(group,"Player disconnected",false);
+                if(invitation!=null && left==invitation.host)cancel("Host left.");
+                else if(invitation!=null && invitation.includes(left))withdraw(left);
+                for(var group:List.copyOf(games.values())) {
+                    if(left==group.owner || left==group.friend)end(group,"Player disconnected",false);
+                    else if(group.hunt!=null)group.hunt.left(left);
+                }
             });
+        });
+        // A Survival death replaces the ServerPlayer. Keep the remaining runner's hunt
+        // alive and the respawned player's controls bound to their new player object.
+        net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents.AFTER_RESPAWN.register((before,after,alive)->{
+            for(var group:games.values())if(group.hunt!=null)
+                group.hunt.respawned(before,after,alive);
         });
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
             if(!(source.getEntity() instanceof ServerPlayer src) || !(entity instanceof ServerPlayer target))return true;
@@ -222,7 +258,7 @@ public final class AstraPlay implements ModInitializer {
             }
             for(var s:games.values()){
                 if(s.hunt!=null && s.hunt.member(target)) {
-                    if(src!=s.owner || s.paused)return false;
+                    if(!s.hunt.running(src) || s.paused)return false;
                     if(amount>0)s.hunt.hit(src,target);
                     return true;
                 }
@@ -234,9 +270,8 @@ public final class AstraPlay implements ModInitializer {
             for(Session s:games.values()){
                 if(s.hunt!=null) {
                     if(entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon d)s.hunt.dragonDown(d);
-                    if(!s.hunt.realDeath && entity==s.owner && source.getEntity() instanceof ServerPlayer h && s.hunt.member(h)) {
-                        s.owner.setHealth(2);s.ko=true;return false;
-                    }
+                    if(entity instanceof ServerPlayer player && source.getEntity() instanceof ServerPlayer h
+                            && s.hunt.knockout(player,h))return false;
                 }
                 if(entity instanceof ServerPlayer target && !(target instanceof Avatar)
                         && source.getEntity() instanceof ServerPlayer other && s.duelPair(target,other)) {
@@ -332,11 +367,27 @@ public final class AstraPlay implements ModInitializer {
         return literal;
     }
 
+    private static int inviteRunners(CommandContext<CommandSourceStack> c,boolean ai) {
+        String[] args=StringArgumentType.getString(c,"runners").strip().split("\\s+");
+        int next=1;
+        boolean lethal=next<args.length && args[next].equals("survival");
+        if(lethal)next++;
+        SupplyLink.Mode link=SupplyLink.Mode.OFF;
+        for(var option:List.of(SupplyLink.Mode.ALL,SupplyLink.Mode.BOTS))
+            if(next<args.length && args[next].equals(option.verb)){link=option;next++;break;}
+        if(next!=args.length)return error(c.getSource(),"Use /astra manhunt 4 with Alex,Steve [survival] [bots|all]");
+        return invite(c,ai,args[0],new HuntOptions(IntegerArgumentType.getInteger(c,"hunters"),lethal,link));
+    }
     private static void modes(LiteralArgumentBuilder<CommandSourceStack> root,boolean ai) {
         var number=Commands.argument("hunters",IntegerArgumentType.integer(1,Manhunt.LIMIT));
         var lethal=Commands.literal("survival");
         linkOptions(number,Session.Mode.MANHUNT,ai,false,false,null);
         linkOptions(lethal,Session.Mode.MANHUNT,ai,false,true,null);
+        var partner=Commands.argument("runners",StringArgumentType.greedyString())
+            .suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(huntFriends(),
+                b.createOffset(b.getStart()+b.getRemaining().lastIndexOf(',')+1)))
+            .executes(c->inviteRunners(c,ai));
+        number.then(Commands.literal("with").then(partner));
         root.then(Commands.literal("manhunt").requires(AstraPlay::host)
             .executes(c->start(c,Session.Mode.MANHUNT,ai,false,1)).then(number.then(lethal)));
         for(var mode:List.of(Session.Mode.RUN,Session.Mode.DUEL,Session.Mode.MATCH,Session.Mode.FOLLOW))
@@ -348,7 +399,7 @@ public final class AstraPlay implements ModInitializer {
                 .suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(
                     c.getSource().getServer().getPlayerList().getPlayers().stream()
                     .filter(p->p!=c.getSource().getPlayer()).map(ServerPlayer::getPlainTextName),b))
-                .executes(c->invite(c,ai,StringArgumentType.getString(c,"friend")))));
+                .executes(c->invite(c,ai,StringArgumentType.getString(c,"friend"),null))));
         root.then(me);
     }
 
@@ -360,7 +411,7 @@ public final class AstraPlay implements ModInitializer {
     }
     private static int menu(CommandSourceStack source) {
         if(!host(source)) {
-            source.sendSystemMessage(prefix().append("Host controls only • /astra accept, /astra decline or /astra stop for your spar."));
+            source.sendSystemMessage(prefix().append("Host controls only • /astra accept, /astra decline or /astra stop for your duel or Manhunt."));
             return 1;
         }
         if(needsPermission(source.getServer())) {
@@ -379,7 +430,7 @@ public final class AstraPlay implements ModInitializer {
             source.sendSystemMessage(Component.literal("Me uses your character. Real terrain, inventory and health.").withStyle(ChatFormatting.YELLOW));
             source.sendSystemMessage(Component.literal("Astra uses Codex • up to 12 calls per session, 1 per duel.").withStyle(ChatFormatting.GRAY));
             source.sendSystemMessage(Component.literal("J → Manhunt for 1–"+Manhunt.LIMIT+" hunters. Use /astra run 2 for a runner and two helpers.").withStyle(ChatFormatting.GRAY));
-            if(sharing)source.sendSystemMessage(Component.literal("Friend duel • /astra me spar <name> • /astra share off to disable").withStyle(ChatFormatting.GRAY));
+            if(sharing)source.sendSystemMessage(Component.literal("Team hunt • /astra manhunt 4 with <name> • Duel • /astra me spar <name>").withStyle(ChatFormatting.GRAY));
         } else {
             source.sendSystemMessage(Component.literal(current.label()+" • "+current.activity()+" • "+current.brain()));
             if(current.team!=null)source.sendSystemMessage(link("Add","add","Bring a helper",ChatFormatting.GREEN)
@@ -399,7 +450,7 @@ public final class AstraPlay implements ModInitializer {
         var src=c.getSource();
         if(enable && !sharedWorld(src.getServer()))return error(src,"Open this world to friends first.");
         sharing=enable;
-        if(!enable){invitation=null;finish("Shared play disabled",false);}
+        if(!enable){cancel("Shared play disabled.");finish("Shared play disabled",false);}
         src.sendSystemMessage(prefix().append(enable?"Enabled for this hosted world • /astra share off":"Sharing off"));
         return 1;
     }
@@ -410,42 +461,91 @@ public final class AstraPlay implements ModInitializer {
     }
     private static int stop(CommandSourceStack src) {
         ServerPlayer p=src.getPlayer();
-        if(invitation!=null && (invitation.guest==p || invitation.host==p)) {
-            cancel("Duel invitation cancelled.");return 1;
-        }
+        if(invitation!=null && invitation.host==p){cancel(invitation.label()+" invitation cancelled.");return 1;}
+        if(invitation!=null && invitation.includes(p)){withdraw(p);return 1;}
         if(current!=null && p==current.owner){end(current,"Stopped",true);return 1;}
-        for(var group:List.copyOf(games.values()))if(p==group.friend){end(group,"Stopped",true);return 1;}
+        for(var group:List.copyOf(games.values()))if(p==group.friend || group.hunt!=null && group.hunt.participant(p)){
+            end(group,"Stopped",true);return 1;
+        }
         return error(src,"You have no active session.");
     }
     private static boolean ready(CommandContext<CommandSourceStack> c) {
         if(!fromHost(c))return false;
         var src=c.getSource();
         if(needsPermission(src.getServer())){error(src,"Enable hosted play with J or /astra share on first.");return false;}
-        if(invitation!=null){error(src,"Finish the pending duel invitation first.");return false;}
+        if(invitation!=null){error(src,"Finish the pending invitation first.");return false;}
         return true;
     }
-    private static int invite(CommandContext<CommandSourceStack> c,boolean ai,String name) {
+    private static int invite(CommandContext<CommandSourceStack> c,boolean ai,String name,HuntOptions hunt) {
         if(!ready(c))return 0;
         var src=c.getSource();
-        ServerPlayer guest=src.getServer().getPlayerList().getPlayerByName(name),owner=src.getPlayer();
+        var owner=src.getPlayer();
         if(games.values().stream().anyMatch(Session::inControl))return error(src,"End the group using your character first.");
-        if(!sharing || guest==null || guest==owner)return error(src,"Choose a friend in the world you're hosting.");
-        invitation=new Invitation(owner,guest,ai,src.getServer().getTickCount()+600);
-        owner.sendSystemMessage(prefix().append("Waiting 30 seconds for "+guest.getPlainTextName()+" • /astra stop cancels"));
-        guest.sendSystemMessage(prefix().append("The host offers a duel against their "+(ai?"Astra":"local")+" autopilot. Real HP and durability. /astra stop ends it. ")
+        if(!sharing)return error(src,"Enable this world for friends first.");
+        var guests=new java.util.ArrayList<ServerPlayer>();
+        for(String label:name.split(",",-1)) {
+            var guest=src.getServer().getPlayerList().getPlayerByName(label);
+            if(guest==null || guest==owner || guest.isRemoved() || hunt!=null && guest instanceof Avatar)
+                return error(src,"Choose an online friend. Check the name "+label+".");
+            if(!guests.contains(guest))guests.add(guest);
+        }
+        invitation=new Invitation(owner,guests,new java.util.ArrayList<>(),ai,src.getServer().getTickCount()+600,hunt);
+        owner.sendSystemMessage(prefix().append("Waiting up to 30 seconds for "+name+" • /astra stop cancels"));
+        for(var guest:guests) {
+            if(hunt!=null) {
+                String rules=hunt.lethal?"Survival death":"Hunter knockouts leave one heart";
+                guest.sendSystemMessage(prefix().append(owner.getPlainTextName()+" invited you to run together against "+
+                    hunt.hunters+(hunt.hunters==1?" hunter":" hunters")+". "+rules+". /astra stop ends the hunt. ")
+                    .append(link("Accept","accept","Join Manhunt",ChatFormatting.GREEN))
+                    .append(link("Decline","decline","Decline Manhunt",ChatFormatting.RED)));
+            } else guest.sendSystemMessage(prefix().append("The host offers a duel against their "+(ai?"Astra":"local")+" autopilot. Real HP and durability. /astra stop ends it. ")
                 .append(link("Accept","accept","Start a duel",ChatFormatting.GREEN)).append(link("Decline","decline","Decline the duel",ChatFormatting.RED)));
+        }
         return 1;
     }
     private static void cancel(String why) {
         Invitation i=invitation;invitation=null;
-        if(i!=null) {i.host.sendSystemMessage(prefix().append(why));i.guest.sendSystemMessage(prefix().append(why));}
+        if(i==null)return;
+        i.host.sendSystemMessage(prefix().append(why));
+        for(var guest:i.waiting)guest.sendSystemMessage(prefix().append(why));
+        for(var guest:i.accepted)guest.sendSystemMessage(prefix().append(why));
+    }
+    private static void withdraw(ServerPlayer player) {
+        var i=invitation;
+        i.waiting.remove(player);i.accepted.remove(player);
+        i.host.sendSystemMessage(prefix().append(player.getPlainTextName()+" declined "+i.label()+"."));
+        if(i.waiting.isEmpty())resolve(i);
     }
     private static int respond(CommandSourceStack src,boolean yes) {
         Invitation i=invitation;
-        if(i==null || i.guest!=src.getPlayer() || !sharing)return error(src,"No pending invitation.");
-        if(!yes){cancel("Duel declined.");return 1;}
+        var guest=src.getPlayer();
+        if(i==null || !i.waiting.contains(guest) || !sharing)return error(src,"No pending invitation.");
+        if(src.getServer().getTickCount()>=i.expiry)return resolve(i);
+        if(!yes){withdraw(guest);return 1;}
+        i.waiting.remove(guest);i.accepted.add(guest);
+        if(i.waiting.isEmpty())return resolve(i);
+        guest.sendSystemMessage(prefix().append("Joined. Waiting for the other runners."));
+        i.host.sendSystemMessage(prefix().append(guest.getPlainTextName()+" joined • waiting for "+i.waiting.size()));
+        return 1;
+    }
+    private static int resolve(Invitation i) {
+        var server=i.host.level().getServer();
+        var online=server.getPlayerList().getPlayers();
+        if(!sharing || !sharedWorld(server) || !online.contains(i.host) || i.host.isRemoved()) {
+            cancel("Hosting ended.");return 0;
+        }
         invitation=null;
-        return launch(i.host,Session.Mode.SPAR,i.ai,true,i.guest,0);
+        for(var p:i.waiting)p.sendSystemMessage(prefix().append(i.label()+" invitation expired."));
+        i.accepted.retainAll(online);
+        if(i.accepted.isEmpty()){
+            i.host.sendSystemMessage(prefix().append(i.label()+" cancelled • no friends joined."));return 0;
+        }
+        if(i.hunt==null)return launch(i.host,Session.Mode.SPAR,i.ai,true,i.accepted.getFirst(),0);
+        int started=launch(i.host,Session.Mode.MANHUNT,i.ai,false,null,i.hunt.hunters,i.hunt.lethal,null,i.accepted);
+        if(started==1 && i.hunt.link!=SupplyLink.Mode.OFF) {
+            current.supplies.set(i.hunt.link);refresh();
+        }
+        return started;
     }
     private static int start(CommandContext<CommandSourceStack> c,Session.Mode mode,boolean ai,boolean self) {
         return start(c,mode,ai,self,0);
@@ -461,6 +561,10 @@ public final class AstraPlay implements ModInitializer {
         return launch(owner,mode,ai,self,friend,count,lethal,null);
     }
     private static int launch(ServerPlayer owner,Session.Mode mode,boolean ai,boolean self,ServerPlayer friend,int count,boolean lethal,Crew.Job job) {
+        return launch(owner,mode,ai,self,friend,count,lethal,job,List.of());
+    }
+    private static int launch(ServerPlayer owner,Session.Mode mode,boolean ai,boolean self,ServerPlayer friend,
+            int count,boolean lethal,Crew.Job job,List<ServerPlayer> teammates) {
         Session created=null;
         try {
             if((self || mode==Session.Mode.DUEL || mode==Session.Mode.MANHUNT) && games.values().stream().anyMatch(Session::inControl)){
@@ -469,18 +573,20 @@ public final class AstraPlay implements ModInitializer {
             int number=1;while(games.containsKey(number))number++;
             created=Session.start(number,owner,mode,ai,self,friend);
             current=created;games.put(number,created);
-            if(current.hunt!=null)current.hunt.create(count,lethal);
+            if(current.hunt!=null)current.hunt.create(count,lethal,teammates);
             if(current.team!=null && count>0)current.team.resize(count,job);
             refresh();
             if(ai)plan(current.label()+" • GPT-6.3 Astra");
             current.message(current.label()+" • "+(ai?"GPT-6.3 Astra • uses Codex":"Local play")+" • K to stop");
             if(sharing)for(ServerPlayer p:owner.level().getServer().getPlayerList().getPlayers())
-                if(p!=owner)p.sendSystemMessage(prefix().append("Host started "+current.label()+(p==friend?" • /astra stop to end the duel":"")));
+                if(p!=owner)p.sendSystemMessage(prefix().append("Host started "+current.label()+(teammates.contains(p)?
+                    " • Any runner can move 2 blocks or hit a hunter. /astra stop ends the hunt.":p==friend?" • /astra stop to end the duel":"")));
             return 1;
         } catch(IllegalArgumentException e) {
             if(created!=null)end(created,"Unable to start",false);
             owner.sendSystemMessage(prefix().append(e.getMessage()));
             if(friend!=null)friend.sendSystemMessage(prefix().append(e.getMessage()));
+            for(var p:teammates)p.sendSystemMessage(prefix().append(e.getMessage()));
         } catch(RuntimeException e) {if(created!=null)end(created,"Launch failed",false);LOG.error("Unable to start player",e);owner.sendSystemMessage(prefix().append("Could not start. Check latest.log."));}
         return 0;
     }
@@ -488,14 +594,19 @@ public final class AstraPlay implements ModInitializer {
     private static void tick(MinecraftServer server) {
         if(!local(server))return;
         hasGuests=server.getPlayerList().getPlayerCount()>1;
+        if(!hasGuests)huntFriends=List.of();
+        else if(server.getTickCount()%5==0)huntFriends=server.getPlayerList().getPlayers().stream()
+            .filter(p->!(p instanceof Avatar) && !p.isRemoved() && !server.isSingleplayerOwner(p.nameAndId()))
+            .map(ServerPlayer::getPlainTextName).sorted(String.CASE_INSENSITIVE_ORDER).toList();
         if(sharing && !sharedWorld(server)){sharing=false;cancel("Hosting ended.");}
-        if(invitation!=null && server.getTickCount()>=invitation.expiry)cancel("Duel invitation expired.");
+        if(invitation!=null && server.getTickCount()>=invitation.expiry)resolve(invitation);
         if(games.isEmpty())return;
-        if(needsPermission(server) || current==null || server.getPlayerList().getPlayer(current.owner.getUUID())!=current.owner) {
+        if(needsPermission(server) || current==null || server.getPlayerList().getPlayer(current.owner.getUUID())==null) {
             finish("Hosting changed • use J to enable",true);return;
         }
         if(Drive.stopped()){finish("Stopped",true);return;}
         for(var s:List.copyOf(games.values())) {
+            if(server.getPlayerList().getPlayer(s.owner.getUUID())!=s.owner){end(s,"Player respawned",false);continue;}
             if(s.self && Drive.released()){end(s,"Handed control back",true);continue;}
             running=s;
             try {
@@ -518,6 +629,7 @@ public final class AstraPlay implements ModInitializer {
         if(current==s)current=games.values().stream().findFirst().orElse(null);
         try {
             if(tell && !s.owner.isRemoved())s.message((several?"Group "+s.id+" • ":"")+why+" • "+s.stats()+" • "+s.a.blockPosition().toShortString());
+            if(tell && s.hunt!=null)s.hunt.notifyGuests(why+" • "+s.stats());
             if(s.friend!=null && !s.friend.isRemoved())s.friend.sendSystemMessage(prefix().append(why+" • "+s.stats()));
         } finally {
             try {s.close();} catch(RuntimeException e) {LOG.error("Player cleanup failed",e);}

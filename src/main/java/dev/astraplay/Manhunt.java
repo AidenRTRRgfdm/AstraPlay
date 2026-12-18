@@ -12,18 +12,29 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
-/** The host always controls the runner. Hunters use survival inventories and move
- * through the world on foot. Respawns return to the original camp, never the runner. */
+/** Each runner has a separate starting point, elimination state and portal trail.
+ * Hunters share the chase and respawn at camp, even when the lead hunter falls. */
 final class Manhunt implements AutoCloseable {
     static final int LIMIT=AstraPlay.BOT_LIMIT;
     private final Session s;
-    private final ServerPlayer host;
+    private final List<Trail> runners=new ArrayList<>();
+    private final List<Trail> active=new ArrayList<>();
     private final Vec3 origin;
     private final ServerLevel base;
     private final List<Hunter> party=new ArrayList<>();
-    private final Map<ServerLevel,BlockPos> exits=new HashMap<>();
-    private ServerLevel previous;
-    private BlockPos last;
+    private static final class Trail {
+        ServerPlayer player;
+        final Vec3 start;
+        final Map<ServerLevel,BlockPos> exits=new HashMap<>();
+        ServerLevel previous;
+        BlockPos last;
+        boolean out;
+        int assigned;
+        Trail(ServerPlayer player) {
+            this.player=player;start=player.position();
+            previous=player.level();last=player.blockPosition();
+        }
+    }
     private int elapsed,falls,watchAt,releasedAt;
     private int requested;
     private SpawnArea arrivals;
@@ -31,15 +42,26 @@ final class Manhunt implements AutoCloseable {
     boolean started, realDeath;
 
     Manhunt(Session session) {
-        s=session;host=s.owner;base=previous=host.level();origin=host.position();last=host.blockPosition();
+        s=session;base=s.owner.level();origin=s.owner.position();
+        runners.add(new Trail(s.owner));
         party.add(new Hunter(1,(Avatar)s.a,s.runner));
     }
 
-    void create(int count,boolean lethal) {
+    void create(int count,boolean lethal,List<ServerPlayer> guests) {
+        var host=s.owner;
+        for(var p:guests) {
+            if(p==host || p instanceof Avatar || p.isRemoved() || !p.isAlive() || p.getHealth()<=4 ||
+                    p.level()!=base || p.isSleeping() || p.isPassenger() ||
+                    p.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL)
+                throw new IllegalArgumentException(p.getPlainTextName()+" must be healthy, on foot and in Survival in the host's dimension.");
+            runners.add(new Trail(p));
+        }
+        active.addAll(runners);
         if(count<1 || count>LIMIT)throw new IllegalArgumentException("Choose 1 to "+LIMIT+" hunters.");
         realDeath=lethal;requested=count;
         if(count>10){
             arrivals=new SpawnArea(s.a);
+            assignTargets();
             s.message("Calling "+count+" hunters • Move 2 blocks or hit one to start.");
             return;
         }
@@ -56,6 +78,7 @@ final class Manhunt implements AutoCloseable {
             if(spot==null)throw new IllegalArgumentException("Move to open ground for "+count+" hunters.");
             admit(spot);
         }
+        assignTargets();
         s.message(party.size()+" hunters ready • Move 2 blocks or hit one to start.");
     }
     private void admit(Vec3 spot){
@@ -63,7 +86,7 @@ final class Manhunt implements AutoCloseable {
         Avatar a=new Avatar(base,s.appearance(s.name("Hunter_"+slot),slot-1),spot,false);a.helper=true;
         var hunter=new Hunter(slot,a,new Runner(new Worker(a)));
         party.add(hunter);
-        a.join();a.look(host.getEyePosition());
+        a.join();a.look(s.owner.getEyePosition());
     }
     private void admitBatch(){
         if(arrivals==null)return;
@@ -75,6 +98,9 @@ final class Manhunt implements AutoCloseable {
         }
     }
 
+    void reserveReturning(java.util.function.Consumer<CreatorSkins.Appearance> reserve) {
+        for(var h:party)if(!h.live())reserve.accept(h.actor.appearance);
+    }
     List<ServerPlayer> bots(){
         return party.stream().filter(Hunter::live).map(h->(ServerPlayer)h.actor).toList();
     }
@@ -84,17 +110,74 @@ final class Manhunt implements AutoCloseable {
     }
     Gear gear(ServerPlayer target) {for(var h:party)if(h.actor==target)return h.w.gear;return null;}
     boolean member(ServerPlayer player){for(var h:party)if(h.actor==player)return true;return false;}
+    private Trail trail(ServerPlayer player) {
+        for(var t:runners)if(t.player==player)return t;
+        return null;
+    }
+    boolean participant(ServerPlayer player){return trail(player)!=null;}
+    boolean running(ServerPlayer player) {
+        var t=trail(player);
+        return t!=null && !t.out && player.isAlive() && !player.isRemoved() &&
+            player.gameMode.getGameModeForPlayer()==net.minecraft.world.level.GameType.SURVIVAL;
+    }
+    void notifyGuests(String text) {
+        for(var t:runners)if(t.player!=s.owner && !t.player.isRemoved())
+            t.player.sendSystemMessage(AstraPlay.prefix().append(text));
+    }
+    private void eliminate(Trail t) {
+        if(t==null || t.out)return;
+        t.out=true;active.remove(t);
+        if(!active.isEmpty()) {
+            String msg=t.player.getPlainTextName()+" is out • "+active.size()+" still running";
+            s.message(msg);notifyGuests(msg);
+        }
+    }
+    void left(ServerPlayer p){eliminate(trail(p));}
+    void respawned(ServerPlayer before,ServerPlayer after,boolean alive) {
+        var t=trail(before);
+        if(t==null)return;
+        if(!alive)eliminate(t);
+        t.player=after;
+        if(s.owner==before){s.owner=after;s.supplies.dirty();}
+    }
+    boolean knockout(ServerPlayer player,ServerPlayer hunter) {
+        var t=trail(player);
+        if(realDeath || t==null || t.out || !member(hunter))return false;
+        player.setHealth(2);eliminate(t);
+        return true;
+    }
     boolean attacks(ServerPlayer src,ServerPlayer target) {
-        return started && !s.paused && !s.ko && target==host && member(src) && !(host.containerMenu instanceof PackWindow);
+        return started && !s.paused && running(target) && member(src) && !(s.owner.containerMenu instanceof PackWindow);
     }
     void hit(ServerPlayer src,ServerPlayer target){
-        if(src==host && member(target) && !s.paused && !(host.containerMenu instanceof PackWindow))release("Hit");
+        if(running(src) && member(target) && !s.paused && !(s.owner.containerMenu instanceof PackWindow))release("Hit");
+    }
+    ServerPlayer targetOf(ServerPlayer hunter) {
+        for(var h:party)if(h.actor==hunter && h.target!=null && !h.target.out)return h.target.player;
+        return null;
+    }
+    // Assign each living hunter once. With fewer hunters than runners, rotate
+    // coverage every ten seconds so each runner gets a turn being chased.
+    private void assignTargets(){
+        if(active.isEmpty())return;
+        int live=0;
+        for(var h:party)if(h.live())live++;
+        for(var t:active)t.assigned=0;
+        int slot=started && live<active.size()?(elapsed-releasedAt)/200:0;
+        for(var h:party)if(h.live()){
+            var next=active.get(slot++%active.size());
+            next.assigned++;
+            if(h.target!=next) {
+                if(h.target!=null){h.w.reset();h.w.combat.release();h.actor.idle();}
+                h.target=next;h.missed=0;h.contactAt=elapsed;
+            }
+        }
     }
     private void release(String why) {
         if(started)return;
         started=true;
         releasedAt=elapsed;
-        s.message(why+" • The hunt is on!");
+        s.message(why+" • The hunt is on!");notifyGuests("The hunt is on!");
     }
     boolean ready() {
         // Individual camp timers also run while the starting line is held.
@@ -112,41 +195,50 @@ final class Manhunt implements AutoCloseable {
         }
         // Coordinates like 0.3 to 2.3 can measure 3.999999999999999 squared.
         // Allow only rounding noise at the two-block boundary.
-        if(!started && (host.level()!=base || host.position().distanceToSqr(origin)>=4.0-1.0e-8))release("2 blocks");
+        assignTargets();
+        if(!started)for(var t:active)if(t.player.level()!=base || t.player.position().distanceToSqr(t.start)>=4.0-1.0e-8) {
+            release("2 blocks");break;
+        }
         if(!started){idle();return false;}
         return true;
     }
     void idle(){
         for(Hunter h:party)if(h.live()){
             h.actor.idle();h.w.hands.stop();h.actor.stopUsingItem();
-            if(!started)h.actor.look(host.getEyePosition());
+            if(!started && h.target!=null)h.actor.look(h.target.player.getEyePosition());
         }
     }
     void reset(){for(Hunter h:party)h.w.reset();}
     String activity(){
-        if(!started)return "Move 2 blocks or hit a hunter";
+        if(!started)return runners.size()==1?"Move 2 blocks or hit a hunter":"Move 2 blocks or hit • "+active.size()+" runners";
         return (s.runner.best>0?s.runner.milestone+" • ":"")+(s.a.isAlive()?s.first.action:"Hunters respawning");
     }
     String stats() {
-        return s.clock()+" • "+party.size()+(arrivals==null?"":"/"+requested)+" hunter"+(party.size()==1?"":"s")+" • "+falls+" down";
+        return s.clock()+" • "+party.size()+(arrivals==null?"":"/"+requested)+" hunter"+(party.size()==1?"":"s")+(runners.size()>1?" • "+active.size()+"/"+runners.size()+" runners":" • "+falls+" down");
     }
     String outcome(){
         if(!result.isEmpty())return result;
-        if(s.ko || host.isDeadOrDying())return "Hunters win • runner down";
-        if(host.isRemoved() || host.isCreative() || host.isSpectator())return "Manhunt ended • stay in Survival";
+        for(var t:runners)if(!t.out && !running(t.player)) {
+            if(runners.size()==1 && !t.player.isDeadOrDying())return "Manhunt ended • stay in Survival";
+            eliminate(t);
+        }
+        if(active.isEmpty())return runners.size()==1?"Hunters win • runner down":"Hunters win • all runners out";
         return "";
     }
     void dragonDown(EnderDragon dragon) {
         if(!started || !result.isEmpty())return;
         var winner=dragon.getKillCredit();
         if(winner==null)winner=dragon.getLastHurtByPlayer();
-        if(winner==host)result="You win • dragon defeated";
+        if(winner instanceof ServerPlayer p && running(p))result=runners.size()==1?"You win • dragon defeated":"Runners win • dragon defeated";
         else if(winner instanceof ServerPlayer p && member(p))result="Hunters win • dragon defeated";
-        else if(host.level()==dragon.level())result="You win • dragon defeated";
+        else if(!(winner instanceof ServerPlayer) && active.stream().anyMatch(t->t.player.level()==dragon.level()))
+            result=runners.size()==1?"You win • dragon defeated":"Runners win • dragon defeated";
         else result="Race ended • dragon defeated";
     }
-    private void followPortals() {
-        if(host.level()!=previous) {
+    private void followPortals(Trail t) {
+        var previous=t.previous;
+        var last=t.last;
+        if(t.player.level()!=previous) {
             BlockPos gate=null;
             double dist=64;
             for(BlockPos p:BlockPos.betweenClosed(last.offset(-3,-3,-3),last.offset(3,3,3))) {
@@ -156,13 +248,13 @@ final class Manhunt implements AutoCloseable {
                     gate=p.immutable();dist=gate.distSqr(last);
                 }
             }
-            if(gate!=null)exits.put(previous,gate);
-            previous=host.level();
+            if(gate!=null)t.exits.put(previous,gate);
+            t.previous=t.player.level();
         }
-        last=host.blockPosition();
+        t.last=t.player.blockPosition();
     }
     void tick(){
-        followPortals();
+        for(var t:active)followPortals(t);
         if(elapsed>=watchAt) {
             watchAt=elapsed+4;
             var end=base.getServer().getLevel(Level.END);
@@ -178,7 +270,8 @@ final class Manhunt implements AutoCloseable {
         for(int j=0;j<count;j++) {
             int i=j==0?first:(first+1+Math.floorMod(j-1+elapsed,count-1))%count;
             var h=party.get(i);
-            if(!h.live())continue;
+            if(!h.live() || h.target==null || h.target.out)continue;
+            var target=h.target.player;
             // Rotate the starting slot so a large pack shares the pathfinding
             // budget. Retain brief movement input between decisions.
             if(count>16 && j>0 && !h.actor.isUsingItem() && h.w.hands.digging==null &&
@@ -187,9 +280,9 @@ final class Manhunt implements AutoCloseable {
                 if(elapsed-h.lastAction>4)h.actor.idle();
                 continue;
             }
-            if(j>0 && (h.actor.level()!=host.level() || h.actor.distanceToSqr(host)>7*7) &&
+            if(j>0 && (h.actor.level()!=target.level() || h.actor.distanceToSqr(target)>7*7) &&
                  h.w.hands.digging==null && !h.actor.isUsingItem()) {
-                if(count<=16 && (elapsed+i)%2==0 && h.actor.distanceToSqr(host)>16*16)continue;
+                if(count<=16 && (elapsed+i)%2==0 && h.actor.distanceToSqr(target)>16*16)continue;
                 if(j>1 && System.nanoTime()>deadline)continue;
             }
             h.lastAction=elapsed;h.act();
@@ -200,7 +293,7 @@ final class Manhunt implements AutoCloseable {
             try{h.w.hands.stop();h.actor.retire();}
             catch(RuntimeException e){AstraPlay.LOG.warn("Hunter cleanup",e);}
         }
-        party.clear();exits.clear();arrivals=null;
+        party.clear();runners.clear();active.clear();arrivals=null;
     }
 
     private final class Hunter {
@@ -211,6 +304,7 @@ final class Manhunt implements AutoCloseable {
         Runner runner;
         int returnAt,missed,contactAt,lastAction;
         boolean racing;
+        Trail target;
         Hunter(int slot,Avatar a,Runner run){n=slot;home=a.position();actor=a;runner=run;w=run.w;w.bag.link=s.supplies;}
         boolean live(){return actor.isAlive() && !actor.isRemoved();}
         void respawn(){
@@ -240,16 +334,18 @@ final class Manhunt implements AutoCloseable {
             AstraPlay.note(actor.getPlainTextName()+" returned to camp");
         }
         void act(){
-            boolean here=actor.level()==host.level();
-            double distance=here?actor.distanceTo(host):Double.POSITIVE_INFINITY;
+            var player=target.player;
+            boolean here=actor.level()==player.level();
+            double distance=here?actor.distanceTo(player):Double.POSITIVE_INFINITY;
             boolean end=actor.level().dimension()==Level.END;
             if(distance<6)contactAt=elapsed;
             boolean lead=actor==s.a;
-            boolean chase=here && (distance<7 || elapsed-releasedAt<75 || elapsed-contactAt<45 ||
+            boolean solePursuer=runners.size()>1 && target.assigned==1;
+            boolean chase=here && (solePursuer || distance<7 || elapsed-releasedAt<75 || elapsed-contactAt<45 ||
                     !lead || party.size()==1 && distance<30 && (elapsed%500<310 || distance<12));
-            BlockPos gate=here?null:exits.get(actor.level());
-            boolean route=!here && gate!=null && (!lead || !racing || host.level().dimension()==Level.END);
-            boolean run=end && distance>8 || !chase && !route;
+            BlockPos gate=here?null:target.exits.get(actor.level());
+            boolean route=!here && gate!=null && (solePursuer || !lead || !racing || player.level().dimension()==Level.END);
+            boolean run=end && distance>8 && !solePursuer || !chase && !route;
             if(run!=racing){w.reset();w.combat.release();racing=run;}
             if(run) {
                 runner.tick();
@@ -268,16 +364,16 @@ final class Manhunt implements AutoCloseable {
                 }else w.travel(gate,.4,true);
                 return;
             }
-            if(distance<=5.7 && actor.hasLineOfSight(host)) {
+            if(distance<=5.7 && actor.hasLineOfSight(player)) {
                 missed=0;
-                w.combat.fight(host);w.action=w.combat.action+" • runner";
+                w.combat.fight(player);w.action=w.combat.action+" • "+(runners.size()==1?"runner":player.getPlainTextName());
                 return;
             }
             w.combat.release();
             if(distance>8 && runner.defend(4))return;
-            Vec3 movement=host.getKnownMovement().multiply(1,0,1);
+            Vec3 movement=player.getKnownMovement().multiply(1,0,1);
             if(movement.lengthSqr()>0.25)movement=Vec3.ZERO;
-            Vec3 goal=host.position();
+            Vec3 goal=player.position();
             if(!lead && distance>7) {
                 Vec3 across=goal.subtract(actor.position()).multiply(1,0,1).normalize();
                 int side=n%2==0?1:-1;
@@ -285,7 +381,7 @@ final class Manhunt implements AutoCloseable {
                 Vec3 leadPoint=goal.add(movement.scale(3+(n-1)%10)).add(-across.z*side*spacing,0,across.x*side*spacing);
                 if(Terrain.stand(actor.level(),BlockPos.containing(leadPoint)))goal=leadPoint;
             }
-            w.action=lead?"Chasing runner":"Intercepting runner";
+            w.action=(lead?"Chasing ":"Intercepting ")+(runners.size()==1?"runner":player.getPlainTextName());
             if(!w.travel(BlockPos.containing(goal),.8,missed>30 || Math.abs(goal.y-actor.getY())>3)) {
                 if(++missed>90){missed=0;w.nav.reset();w.explore();}
             } else if(actor.getKnownMovement().horizontalDistanceSqr()<0.0001 && actor.onGround())missed++;

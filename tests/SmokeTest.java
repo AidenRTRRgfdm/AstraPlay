@@ -3,6 +3,7 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
@@ -11,6 +12,42 @@ import net.minecraft.world.entity.EquipmentSlot;
 
 /** Runs against Minecraft using Fabric GameTest in an isolated world. */
 public class SmokeTest {
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void selectors(GameTestHelper h) {
+        var world=h.getLevel();
+        var server=world.getServer();
+        var start=Vec3.atBottomCenterOf(pad(h));
+        var anchor=new Avatar(world,"Anchor",start,false);
+        var near=new Avatar(world,"NearBot",start.add(2,0,0),false);
+        var far=new Avatar(world,"FarBot",start.add(4,0,0),false);
+        anchor.join();near.join();far.join();
+        try {
+            // Scope the commands to this test so concurrent GameTests can have their own bots.
+            near.addTag("ap_test");
+            far.addTag("ap_test");
+            var src=server.createCommandSourceStack().withLevel(world).withEntity(anchor).withPosition(start);
+            java.util.function.Consumer<String> run=cmd->server.getCommands().performPrefixedCommand(src,cmd);
+            run.accept("effect give @a[tag=ap_test,sort=nearest,limit=1] minecraft:speed 60 0 true");
+            var speed=net.minecraft.world.effect.MobEffects.SPEED;
+            if(!near.hasEffect(speed) || far.hasEffect(speed) || anchor.hasEffect(speed))h.fail("Nearest tagged @a");
+            run.accept("give @a[tag=ap_test,distance=..3] minecraft:emerald 1");
+            if(near.getInventory().countItem(Items.EMERALD)!=1 || far.getInventory().countItem(Items.EMERALD)!=0)
+                h.fail("Distance filter or duplicate player");
+            run.accept("give @p[tag=ap_test] minecraft:diamond 1");
+            if(near.getInventory().countItem(Items.DIAMOND)!=0 || far.getInventory().countItem(Items.DIAMOND)!=0)
+                h.fail("Global @p changed");
+            run.accept("tp @a[tag=astraplay,tag=ap_test] @s");
+            if(!near.position().equals(start) || !far.position().equals(start))h.fail("Tagged @a teleport");
+            far.retire();
+            run.accept("execute as @a[tag=ap_test] run give @s minecraft:flint 1");
+            if(near.getInventory().countItem(Items.FLINT)!=1 || far.getInventory().countItem(Items.FLINT)!=0)
+                h.fail("Stopped bot or duplicate target");
+        } finally {
+            anchor.retire();near.retire();far.retire();
+        }
+        h.succeed();
+    }
+
     @GameTest(maxTicks=95,skyAccess=true)
     public void walk(GameTestHelper test) {
         ServerLevel w = test.getLevel();
@@ -36,6 +73,62 @@ public class SmokeTest {
         for(int x=-1;x<=6;x++) for(int z=-1;z<=6;z++) h.getLevel().setBlockAndUpdate(p.offset(x,-1,z),Blocks.STONE.defaultBlockState());
         return p;
     }
+
+    // GameTest's mock server player always reports Creative. Use Survival players
+    // with packet sinks so this test never adds accounts to the online player list.
+    private static ServerPlayer huntRunner(ServerLevel world,String name,Vec3 pos) {
+        var profile=new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),name);
+        var player=new ServerPlayer(world.getServer(),world,profile,net.minecraft.server.level.ClientInformation.createDefault());
+        new net.minecraft.server.network.ServerGamePacketListenerImpl(world.getServer(),
+                new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND),
+                player,net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false)) {
+            @Override public boolean hasClientLoaded(){return true;}
+            @Override public void send(net.minecraft.network.protocol.Packet<?> packet,io.netty.channel.ChannelFutureListener listener){}
+        };
+        player.gameMode.changeGameModeForPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        player.snapTo(pos,0,0);
+        player.setOnGround(true);
+        return player;
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void teamManhunt(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=Vec3.atBottomCenterOf(pad(h,28).offset(3,0,3));
+        var host=huntRunner(world,"HuntHost",start);
+        var one=huntRunner(world,"RunnerOne",start.add(-1,0,0));
+        var two=huntRunner(world,"RunnerTwo",start.add(1,0,0));
+        var runners=java.util.List.of(host,one,two);
+        try(var game=Session.start(81,host,Session.Mode.MANHUNT,false,false,null)) {
+            var hunt=game.hunt;
+            hunt.create(6,false,java.util.List.of(one,two));
+            var bots=hunt.bots();
+            if(bots.size()!=6 || hunt.ready())h.fail("Hunters should wait for a runner");
+            var origin=two.position();
+            two.snapTo(origin.add(1.97,0,0),0,0);
+            if(hunt.ready())h.fail("Released below two blocks");
+            two.snapTo(origin.add(2,0,0),0,0);
+            if(!hunt.ready())h.fail("Second guest did not start the hunt");
+            for(var runner:runners)if(bots.stream().filter(b->hunt.targetOf(b)==runner).count()!=2)
+                h.fail("Expected two hunters for "+runner.getPlainTextName());
+            for(var runner:runners) {
+                var hunter=bots.stream().filter(b->hunt.targetOf(b)==runner).findFirst().orElseThrow();
+                if(!hunt.attacks(hunter,runner) || !hunt.knockout(runner,hunter) || runner.getHealth()!=2 ||
+                        hunt.running(runner) || hunt.attacks(hunter,runner))h.fail("Invalid runner knockout");
+                if(runner==two)break;
+                if(!hunt.outcome().isEmpty() || !hunt.ready())h.fail("Hunt ended before the last runner");
+                int expected=runner==host?3:6;
+                if(bots.stream().filter(b->hunt.targetOf(b)==two).count()!=expected ||
+                        bots.stream().anyMatch(b->!hunt.running(hunt.targetOf(b))))
+                    h.fail("Hunters did not switch to the remaining runners");
+            }
+            if(!hunt.outcome().contains("Hunters win"))h.fail("No outcome after all three knockouts");
+        } finally {
+            for(var runner:runners)runner.getTextFilter().leave();
+        }
+        h.succeed();
+    }
+
     @GameTest(maxTicks=250,skyAccess=true)
     public void path(GameTestHelper h) {
         ServerLevel w=h.getLevel();

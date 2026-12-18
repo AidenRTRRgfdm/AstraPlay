@@ -26,9 +26,9 @@ final class Session implements AutoCloseable {
     final int id;
     final int creatorFirst;
     CreatorSkins.Appearance appearance(String alias,int slot){
-        return CreatorSkins.appearance(alias,id,creatorFirst,slot);
+        return CreatorSkins.allocate(owner.level().getServer(),alias,id,creatorFirst,slot,null);
     }
-    final ServerPlayer owner;
+    ServerPlayer owner;
     String name(String local){return fullName(id,local);}
     static String fullName(int group,String label){return group==1?label:"G"+group+"_"+label;}
     boolean inControl(){return self || mode==Mode.DUEL || hunt!=null;}
@@ -122,9 +122,10 @@ final class Session implements AutoCloseable {
             throw new IllegalArgumentException("Move to open, solid ground with a few clear blocks ahead.");
         int skin=mode==Mode.SPAR?CreatorSkins.OFF:CreatorSkins.selected;
         ServerPlayer a=self?p:new Avatar(p.level(),
-                CreatorSkins.appearance(fullName(group,"AstraBot"),group,skin,0),start,mode.duel());
+                CreatorSkins.allocate(p.level().getServer(),fullName(group,"AstraBot"),group,skin,0,null),start,mode.duel());
         Avatar b=rival?new Avatar(p.level(),
-                CreatorSkins.appearance(fullName(group,"RivalBot"),group,skin,self?0:1),other,true):null;
+                CreatorSkins.allocate(p.level().getServer(),fullName(group,"RivalBot"),group,skin,self?0:1,
+                    a instanceof Avatar bot?bot.appearance:null),other,true):null;
         Session s=new Session(group,p,mode,a,b,guest,ai,skin);
         try {
             if(self)Drive.connect(p);
@@ -137,7 +138,7 @@ final class Session implements AutoCloseable {
     }
 
     String label(){return self?"Me / "+(mode==Mode.DUEL?"Duel bot":mode.label):mode.label;}
-    ServerPlayer opponent(){return friend!=null?friend:b!=null?b:mode==Mode.DUEL || hunt!=null?owner:null;}
+    ServerPlayer opponent(){return hunt!=null?hunt.targetOf(a):friend!=null?friend:b!=null?b:mode==Mode.DUEL?owner:null;}
     boolean duelPair(ServerPlayer one,ServerPlayer two) {
         return mode.duel() && ((one==a && two==opponent()) || (two==a && one==opponent()));
     }

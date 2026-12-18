@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,6 +68,9 @@ final class CreatorSkins {
     static final int OFF=-1;
     static volatile int selected=OFF;
     private static final ConcurrentHashMap<String,CompletableFuture<Optional<Property>>> skins=new ConcurrentHashMap<>();
+    // Cache only validated Mojang texture hashes. Different signed properties
+    // (and even different accounts) can describe exactly the same skin.
+    private static final ConcurrentHashMap<Property,String> hashes=new ConcurrentHashMap<>();
     private static ExecutorService worker;
     private CreatorSkins(){}
 
@@ -74,7 +78,7 @@ final class CreatorSkins {
         selected=OFF;
         if(worker!=null)worker.shutdownNow();
         worker=null;
-        skins.clear();
+        skins.clear();hashes.clear();
     }
 
     static String name(int first,int slot){
@@ -82,7 +86,7 @@ final class CreatorSkins {
     }
 
     // The file holds public, signed texture references only. It has no images
-    // or credentials. Load it lazily on a skin worker when the host opts in.
+    // or credentials. The client fetches the actual skins through Minecraft.
     private static final class References {
         static final Map<String,Property> all=read();
         private static Map<String,Property> read(){
@@ -144,9 +148,13 @@ final class CreatorSkins {
 
     private static Optional<Property> verify(Services services,Property data){
         if(data==null || !data.hasSignature())return Optional.empty();
+        if(hashes.containsKey(data))return Optional.of(data);
         try {
             var textures=services.sessionService().unpackTextures(data);
-            if(textures.signatureState()==SignatureState.SIGNED && textures.skin()!=null)return Optional.of(data);
+            if(textures.signatureState()==SignatureState.SIGNED && textures.skin()!=null) {
+                hashes.put(data,textures.skin().getHash());
+                return Optional.of(data);
+            }
         } catch(RuntimeException invalid){/* The normal default skin is safe. */}
         return Optional.empty();
     }
@@ -167,20 +175,56 @@ final class CreatorSkins {
         return future==null?null:future.getNow(Optional.empty()).orElse(null);
     }
 
-    record Appearance(String alias,GameProfile profile,String creator) {}
+    record Appearance(String alias,GameProfile profile,String creator,int group,String hash) {}
+
+    // Pick from already validated live lookups or the bundled signed snapshot.
+    // This never starts a profile lookup or downloads a skin on the server thread.
+    static Appearance allocate(MinecraftServer server,String alias,int group,int first,int slot,Appearance pending){
+        var used=new HashSet<String>();
+        var team=new HashSet<String>();
+        var handles=new HashSet<String>();
+        java.util.function.Consumer<Appearance> reserve=look->{
+            used.add(look.hash);
+            if(look.group==group){team.add(look.hash);handles.add(look.creator);}
+        };
+        if(pending!=null)reserve.accept(pending);
+        for(var level:server.getAllLevels())for(var player:level.players())
+            if(player instanceof Avatar bot && !bot.isRemoved())reserve.accept(bot.appearance);
+        AstraPlay.reserveReturningHunters(server,reserve);
+
+        // Prioritize unique skins within a group if several simultaneous games
+        // together exceed the number of distinct textures in the catalog.
+        Appearance spare=null;
+        for(int i=0;i<NAMES.size();i++){
+            String handle=name(first==OFF?0:first,slot+i);
+            if(first!=OFF && handles.contains(handle))continue;
+            Property data=first==OFF?null:texture(handle);
+            if(data==null)data=verify(server.services(),reference(handle)).orElse(null);
+            if(data==null)continue;
+            String hash=hashes.get(data);
+            if(hash==null || team.contains(hash))continue;
+            if(!used.contains(hash))return build(alias,group,slot,first==OFF?"":handle,data);
+            if(spare==null)spare=build(alias,group,slot,first==OFF?"":handle,data);
+        }
+        return spare!=null?spare:appearance(alias,group,first,slot);
+    }
 
     static Appearance appearance(String alias,int group,int first,int slot){
+        String handle=first==OFF?"":name(first,slot);
+        return build(alias,group,slot,handle,texture(handle));
+    }
+
+    private static Appearance build(String alias,int group,int slot,String handle,Property property) {
         var id=UUID.nameUUIDFromBytes(("astraplay.local.v1/"+alias).getBytes(StandardCharsets.UTF_8));
-        if(first==OFF)return new Appearance(alias,new GameProfile(id,alias),"");
-        String handle=name(first,slot);
-        // Groups and repeats must stay distinct within vanilla's 16-character limit.
-        String prefix=group==1?"":"G"+group+"_";
-        int cycle=slot/NAMES.size()+1;
-        String suffix=cycle==1?"_Bot":"_Bot"+cycle;
-        String label=prefix+handle.substring(0,Math.min(handle.length(),16-prefix.length()-suffix.length()))+suffix;
-        Property property=texture(handle);
+        String label=alias;
+        if(!handle.isEmpty()) {
+            String prefix=group==1?"":"G"+group+"_";
+            int cycle=slot/NAMES.size()+1;
+            String suffix=cycle==1?"_Bot":"_Bot"+cycle;
+            label=prefix+handle.substring(0,Math.min(handle.length(),16-prefix.length()-suffix.length()))+suffix;
+        }
         GameProfile profile=property==null?new GameProfile(id,label):
                 new GameProfile(id,label,new PropertyMap(ImmutableMultimap.of("textures",property)));
-        return new Appearance(alias,profile,handle);
+        return new Appearance(alias,profile,handle,group,property==null?"":hashes.getOrDefault(property,""));
     }
 }

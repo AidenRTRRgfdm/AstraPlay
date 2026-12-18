@@ -1,5 +1,16 @@
 # AstraPlay releases
 
+## 1.4.6 · Minecraft Java 1.21.11
+
+- Invite one or more friends to be runners in the same Manhunt. Any runner can start the chase. Hunters divide their targets and keep chasing after a knockout.
+- Bots use different signed skin textures with Astra names and creator names. The picker shows the full count of 108 profiles across six pages.
+- The GitHub release workflow checks builds on macOS and Windows and compares the rebuilt JAR with the local checksum before publishing.
+
+## 1.4.5 · Minecraft Java 1.21.11
+
+- Vanilla `@a` commands now include active AstraPlay bots across groups alongside human players.
+- Use `/tp @a[tag=astraplay] @s` to bring all bots to you. Use `@a[tag=!astraplay]` to exclude them.
+
 ## 1.4.4 · Minecraft Java 1.21.11
 
 - Corrected the third creator to **0823k** and updated the signed skin link for large teams.
