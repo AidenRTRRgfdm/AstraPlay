@@ -1,5 +1,10 @@
 # AstraPlay releases
 
+## 1.5.1 · Minecraft Java 1.21.11
+
+- Fixed a furnace handoff in **One inventory** that could spend extra iron and fuel. If a runner gets interrupted, a teammate can finish the same batch when all its furnaces are loaded and within 18 blocks in the same dimension.
+- Added a test that interrupts the first runner for 50 ticks and checks that the team smelts exactly one ingot for a one-ingot goal.
+
 ## 1.5.0 · Minecraft Java 1.21.11
 
 - Bots surface for air, swim toward a bank they can climb and resume work on land.

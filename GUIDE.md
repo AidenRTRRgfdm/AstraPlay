@@ -1,11 +1,11 @@
-# AstraPlay 1.5.0
+# AstraPlay 1.5.1
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.0.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.1.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -112,6 +112,8 @@ Miners check below the block for lava and fire, including across air gaps. They 
 For ordinary digging, an Efficiency V iron pick can beat a plain diamond pick. Bots still need a diamond or netherite pick for obsidian. For raw drops they prefer a suitable pick without Silk Touch and favor Fortune. For flint they can dig gravel by hand.
 
 Bots can smelt iron ore blocks collected with Silk Touch, including deepslate iron ore. They can craft a backup pick without Silk Touch for cobblestone. With a suitable pick they can place and mine stored stone, coal ore or diamond ore to get the drops they need.
+
+With **One inventory**, a runner that stops tending the furnace for 45 server ticks can pass the batch to a teammate. The new runner must be in the same dimension and within 18 blocks of every furnace in the batch. All those furnaces must still be loaded. The new runner uses the ore and fuel already inside, and the first runner steps aside.
 
 Nearby teammates look for a real crafting table before building one. One bot builds while the others wait. A separate group, a distant mine or a blocked path can require another table. Existing tables stay in the world. **Separate** packs still allow handoffs. Choose **Link packs → Bots only** for shared materials without the trip back.
 
