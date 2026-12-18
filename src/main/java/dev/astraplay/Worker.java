@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
@@ -59,6 +61,53 @@ final class Worker {
         combat=new Combat(b,bag,nav); combat.gear=gear;combat.hands=hands;combat.bridge=bridge; survey=new Survey(b);
         heading=Math.floorMod(b.getUUID().hashCode(),8);
         world=b.level();boat=new BoatTravel(this);
+    }
+
+    CompoundTag saveTask() {
+        var d=new CompoundTag();
+        int t=bot.tickCount;
+        d.putString("Gear",gear.mode.name());d.putString("Stance",combat.stance.name());
+        d.putInt("Mined",hands.mined);d.putInt("Hits",combat.hits);d.putInt("Swings",combat.swings);
+        d.putString("Level",world.dimension().identifier().toString());
+        d.putString("Action",action);d.putInt("Heading",heading);
+        if(job!=null)d.putString("Job",job.name());
+        TaskState.put(d,"Target",target);TaskState.put(d,"Roam",roam);
+        d.putInt("Roaming",t-roamStart);d.putInt("Working",t-started);d.putInt("Idle",t-lastCloser);
+        d.putInt("Attempts",attempts);d.putInt("LastWork",t-workTick);
+        TaskState.deadline(d,"Search",t,nextSearch);TaskState.deadline(d,"Delay",t,delay);
+        if(step!=null && t-lastTunnel<=2 && expires>t){
+            TaskState.put(d,"Step",step);TaskState.deadline(d,"StepTime",t,expires);
+        }
+        return d;
+    }
+
+    void loadTask(CompoundTag d) {
+        if(d.isEmpty())return;
+        reset();
+        int t=bot.tickCount;
+        gear.mode=TaskState.choice(d,"Gear",Gear.Mode.class,gear.mode);
+        combat.stance=TaskState.choice(d,"Stance",Combat.Stance.class,combat.stance);
+        hands.mined=TaskState.number(d,"Mined",Integer.MAX_VALUE);
+        combat.hits=TaskState.number(d,"Hits",Integer.MAX_VALUE);
+        combat.swings=TaskState.number(d,"Swings",Integer.MAX_VALUE);
+        if(!d.getStringOr("Level","").equals(world.dimension().identifier().toString()))return;
+        String saved=d.getStringOr("Action","");
+        if(!saved.isBlank() && saved.length()<=128)action=saved;
+        heading=TaskState.number(d,"Heading",7);
+        job=TaskState.choice(d,"Job",Find.class,null);
+        if(job!=null)target=TaskState.target(d,"Target",bot,128,job.check);
+        if(target!=null){
+            closest=target.distSqr(bot.blockPosition());
+            started=t-TaskState.number(d,"Working",4901);lastCloser=t-TaskState.number(d,"Idle",521);
+            workTick=t-TaskState.number(d,"LastWork",16);attempts=TaskState.number(d,"Attempts",6);
+        }
+        roam=TaskState.pos(d,"Roam",bot,64);roamStart=t-TaskState.number(d,"Roaming",181);
+        nextSearch=TaskState.until(d,"Search",t,42);delay=TaskState.until(d,"Delay",t,4);
+        // Recheck the next tunnel cell through tunnel() and start any block break afresh.
+        expires=TaskState.until(d,"StepTime",t,230);
+        if(expires>t && (target!=null || !d.contains("Target"))){
+            step=TaskState.pos(d,"Step",bot,2);lastTunnel=t;
+        }
     }
 
     void reset() {

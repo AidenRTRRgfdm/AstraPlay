@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
@@ -36,6 +38,26 @@ final class PortalBuilder {
     private PortalBuilder(Worker worker,BlockPos stand,Direction front) {
         w=worker;bot=w.bot;level=bot.level();this.stand=stand;
         this.front=front;right=front.getClockWise();center=stand.relative(front,2);
+    }
+
+    CompoundTag saveTask(){
+        var d=new CompoundTag();
+        TaskState.put(d,"Stand",stand);d.putString("Front",front.name());
+        d.putInt("Failures",failures);d.putInt("Wait",wait);
+        TaskState.deadline(d,"Supply",bot.tickCount,supplyUntil);
+        return d;
+    }
+
+    static PortalBuilder restore(Worker w,CompoundTag d){
+        var stand=TaskState.pos(d,"Stand",w.bot,64);
+        var front=TaskState.facing(d);
+        if(stand==null || front==null)return null;
+        var plan=new PortalBuilder(w,stand,front);
+        plan.failures=TaskState.number(d,"Failures",86);
+        plan.wait=TaskState.number(d,"Wait",2);
+        plan.supplyUntil=TaskState.until(d,"Supply",w.bot.tickCount,410);
+        // tick() reads the actual frame to find the next unplaced block.
+        return plan;
     }
 
     static PortalBuilder plan(Worker w) {

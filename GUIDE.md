@@ -1,14 +1,26 @@
-# AstraPlay 1.4.8
+# AstraPlay 1.4.9
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
-1. If AstraPlay is running, choose **K → Stop all**, save your world and quit Minecraft.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.8.jar**. Only one copy of AstraPlay should be enabled.
+1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.9.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
+
+## Leave a world and come back
+
+Use **Save and Quit**. Reopen the same world with the same Minecraft account. Active local groups resume after your client loads. If you paused a group, select it in **J → Groups** and press **Resume** when you want it moving again. The bots do no work while the world is closed.
+
+- Bots return to their saved dimensions and positions with their names, skins, armor, offhand, inventory, effects and attributes. **One inventory** keeps a single pack per group and remembers each miner’s pickaxe wear.
+- Bots keep their jobs, goals and progress, including furnace batches and partial portals. They check the blocks again and find a fresh path. Breaking a block starts over if you quit mid-swing.
+- **Play as me** and **GPT-6.3 Astra** groups return paused. Use **J → Resume** to hand over your controls or allow further planner calls. The call count carries over.
+- Manhunt keeps the starting line, chase progress and respawn timers. Only the host returns as a runner. If the host had been eliminated, the hunt returns paused with a fresh start line. Start a new friend hunt to invite guests again. Friend duels and pending invites end on disconnect.
+- Choose **K → Stop all** only when you want to remove every group. The next save records that choice. Hosting a world or inviting friends keeps your current teams.
+
+AstraPlay saves during Minecraft saves and when the host leaves. The file is under the world’s `data/astraplay/` folder, named for the host’s UUID. Back up the whole world together. Older versions did not record bots, so groups from a world closed before 1.4.9 cannot be recovered.
 
 ## Bot names and skins
 

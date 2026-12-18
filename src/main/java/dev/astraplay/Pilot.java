@@ -93,6 +93,8 @@ final class Pilot implements AutoCloseable {
     private final boolean duel;
 
     Pilot(boolean duel) {this.duel=duel;limit=duel?DUEL_LIMIT:RUN_LIMIT;}
+    int callsUsed(){return calls;}
+    void restoreCalls(int used){calls=Math.clamp(used,0,limit);}
     boolean waitingFirst() {return pending!=null && successes==0;}
     String status() {
         if(!problem.isEmpty()) return "Local • "+problem;

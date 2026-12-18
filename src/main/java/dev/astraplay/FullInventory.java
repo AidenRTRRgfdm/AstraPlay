@@ -9,6 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.NonNullList;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.Entity;
@@ -86,6 +88,48 @@ public final class FullInventory {
         if(before==after || !before.isEmpty() || after.isEmpty() || !after.is(ItemTags.PICKAXES))return;
         var record=picks.remove(before);
         if(record!=null && record.shown==after.getDamageValue())picks.put(after,record);
+    }
+
+    // The actor save already contains the stacks. Slot numbers identify those
+    // exact picks across a reload, even if two have identical components.
+    CompoundTag saveWear(Inventory inv) {
+        var saved=new CompoundTag();
+        for(int slot=0;slot<inv.getContainerSize();slot++) {
+            var stack=inv.getItem(slot);
+            var wear=picks.get(stack);
+            if(wear==null || !stack.is(ItemTags.PICKAXES) || wear.shown!=stack.getDamageValue())continue;
+            var tool=new CompoundTag();
+            tool.putString("item",BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+            tool.putInt("initial",wear.initial);
+            tool.putInt("shown",wear.shown);
+            var miners=new CompoundTag();
+            wear.miners.forEach((id,damage)->miners.putInt(id.toString(),damage));
+            tool.put("miners",miners);
+            saved.put(Integer.toString(slot),tool);
+        }
+        return saved;
+    }
+
+    void loadWear(Inventory inv,CompoundTag saved) {
+        for(int slot=0;slot<inv.getContainerSize();slot++) {
+            var stack=inv.getItem(slot);
+            if(!stack.is(ItemTags.PICKAXES) || !stack.isDamageableItem())continue;
+            var tool=saved.getCompoundOrEmpty(Integer.toString(slot));
+            int initial=tool.getIntOr("initial",-1),shown=tool.getIntOr("shown",-1),max=stack.getMaxDamage();
+            if(initial<0 || initial>shown || shown>=max || shown!=stack.getDamageValue() ||
+                    !BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(tool.getStringOr("item","")))continue;
+            var wear=new Wear(initial);
+            wear.shown=shown;
+            var miners=tool.getCompoundOrEmpty("miners");
+            for(var key:miners.keySet()) {
+                int damage=miners.getIntOr(key,-1);
+                // One miner can be out of uses while others still hold the last physical use.
+                if(damage<initial || damage>shown && !(damage==max && shown==max-1))continue;
+                try {wear.miners.put(UUID.fromString(key),damage);}
+                catch(IllegalArgumentException ignored) {}
+            }
+            if(!wear.miners.isEmpty())picks.put(stack,wear);
+        }
     }
 
     private static NonNullList<ItemStack> empty() {

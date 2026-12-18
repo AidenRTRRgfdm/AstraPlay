@@ -1,5 +1,9 @@
 package dev.astraplay;
 
+import java.util.LinkedHashMap;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
@@ -85,13 +89,17 @@ final class Session implements AutoCloseable {
         ownerWorld=owner.level();ownerPoint=owner.blockPosition();
         if(ownerWorld==a.level())followGate=null;
         return followGate!=null && followGate.world()==a.level() && gameTicks<followUntil &&
-                PortalTransit.lit(a.level(),followGate.first());
+                (!a.level().isLoaded(followGate.first()) || PortalTransit.lit(a.level(),followGate.first()));
     }
     boolean paused,ko;
     private boolean hud=true;
     String result="";
 
     private Session(int group,ServerPlayer owner, Mode mode,ServerPlayer a,Avatar b,ServerPlayer friend,boolean ai,int firstSkin) {
+        this(group,owner,mode,a,b,friend,ai,firstSkin,false);
+    }
+
+    private Session(int group,ServerPlayer owner,Mode mode,ServerPlayer a,Avatar b,ServerPlayer friend,boolean ai,int firstSkin,boolean restoring) {
         id=group;creatorFirst=firstSkin;
         this.owner=owner;this.mode=mode;this.a=a;this.b=b;this.friend=friend;self=owner==a;
         supplies=new SupplyLink(this);
@@ -101,6 +109,7 @@ final class Session implements AutoCloseable {
         hunt=mode==Mode.MANHUNT?new Manhunt(this):null;
         pilot=ai?new Pilot(mode.duel()):null;
         team=mode.duel() || hunt!=null?null:new Crew(this);
+        if(restoring)return;
         if(mode.duel()) {
             if(!self)first.bag.practiceKit();
             roundCountdown=60;
@@ -110,6 +119,107 @@ final class Session implements AutoCloseable {
             else second.bag.practiceKit();
             second.combat.stance=Combat.Stance.FLANK;
         }
+    }
+
+    void keepOnClose() {
+        for(var actor:actors())((Avatar)actor).keepInventoryOnClose();
+    }
+
+    CompoundTag saveSession() {
+        if(closed || mode==Mode.SPAR || ko || b!=null && (!b.isAlive() || b.isRemoved()))return null;
+        if(!self && hunt==null && (!a.isAlive() || a.isRemoved()) && (team==null || !team.succeed(false)))return null;
+        var data=new CompoundTag();
+        data.putInt("id",id);
+        data.putString("mode",mode.name());
+        data.putInt("skin",creatorFirst);
+        data.putBoolean("self",self);
+        if(pilot!=null)data.putInt("calls",pilot.callsUsed());
+        data.putBoolean("paused",paused);
+        data.putBoolean("hud",hud);
+        data.putInt("ticks",ticks);
+        data.putInt("game",gameTicks);
+        data.putInt("announce",announce);
+        data.putInt("waiting",waiting);
+        data.putInt("countdown",roundCountdown);
+        if(override!=null && a.tickCount<overrideUntil) {
+            data.putString("stance",override.name());
+            data.putString("order",order);
+            TaskState.deadline(data,"expires",a.tickCount,overrideUntil);
+        }
+        if(followGate!=null && followUntil>gameTicks){
+            data.put("gate",followGate.saveGate());
+            TaskState.deadline(data,"follow",gameTicks,followUntil);
+        }
+        data.store("lead",UUIDUtil.CODEC,a.getUUID());
+        if(b!=null)data.store("rival",UUIDUtil.CODEC,b.getUUID());
+        var list=new ListTag();
+        var link=supplies.saveLink();
+        UUID keeper=link.read("keeper",UUIDUtil.CODEC).orElse(null);
+        for(var actor:actors())if(actor.isAlive() && !actor.isRemoved()){
+            var bot=(Avatar)actor;
+            list.add(bot.saveBot(keeper!=null && !keeper.equals(bot.getUUID())));
+        }
+        data.put("bots",list);
+        if(hunt!=null)data.put("hunt",hunt.saveHunt());
+        else {
+            data.put("worker",first.saveTask());
+            if(runner!=null)data.put("route",runner.saveTask());
+            if(team!=null)data.put("crew",team.saveCrew());
+            if(second!=null)data.put("second",second.saveTask());
+        }
+        data.put("supplies",link);
+        return data;
+    }
+
+    // Decode before registering players. A malformed group must never partially spawn.
+    static Session loadSession(ServerPlayer owner,CompoundTag data) {
+        var server=owner.level().getServer();
+        int id=data.getInt("id").orElseThrow();
+        var mode=Mode.valueOf(data.getString("mode").orElseThrow());
+        boolean self=data.getBooleanOr("self",false), ai=data.contains("calls");
+        var list=data.getListOrEmpty("bots");
+        if(id<1 || mode==Mode.SPAR || self && (mode==Mode.MANHUNT || mode==Mode.MATCH) ||
+                list.size()>AstraPlay.BOT_LIMIT+1)throw new IllegalArgumentException("Invalid bot group");
+        var actors=new LinkedHashMap<UUID,Avatar>();
+        for(int i=0;i<list.size();i++){
+            var bot=Avatar.loadBot(server,list.getCompound(i).orElseThrow(),mode.duel());
+            if(bot.appearance.group()!=id || actors.put(bot.getUUID(),bot)!=null)
+                throw new IllegalArgumentException("Invalid bot identity");
+        }
+        ServerPlayer lead=self?owner:actors.get(data.read("lead",UUIDUtil.CODEC).orElseThrow());
+        if(lead==null && mode==Mode.MANHUNT)lead=actors.isEmpty()?
+                Manhunt.placeholder(server,data.getCompoundOrEmpty("hunt")):actors.firstEntry().getValue();
+        Avatar rival=data.read("rival",UUIDUtil.CODEC).map(actors::get).orElse(null);
+        if(lead==null || lead==rival || (rival!=null)!=(mode==Mode.MATCH || mode==Mode.DUEL && self))
+            throw new IllegalArgumentException("Missing group leader or rival");
+        var s=new Session(id,owner,mode,lead,rival,null,ai,
+                Math.clamp(data.getIntOr("skin",CreatorSkins.OFF),CreatorSkins.OFF,CreatorSkins.NAMES.size()-1),true);
+        // Never start a CLI process or take the host's controls just by opening a save.
+        s.paused=self || ai || data.getBooleanOr("paused",false);
+        if(ai)s.pilot.restoreCalls(data.getIntOr("calls",0));
+        s.hud=data.getBooleanOr("hud",true);
+        s.ticks=TaskState.number(data,"ticks",Integer.MAX_VALUE/2);
+        s.gameTicks=TaskState.number(data,"game",s.ticks);
+        s.announce=TaskState.number(data,"announce",100);
+        s.waiting=TaskState.number(data,"waiting",700);
+        s.roundCountdown=TaskState.number(data,"countdown",60);
+        s.override=TaskState.choice(data,"stance",Combat.Stance.class,null);
+        s.overrideUntil=TaskState.until(data,"expires",lead.tickCount,12000);
+        s.order=data.getStringOr("order","");
+        s.followGate=PortalTransit.loadGate(server,data.getCompoundOrEmpty("gate"));
+        s.followUntil=TaskState.until(data,"follow",s.gameTicks,1200);
+        if(s.hunt!=null)s.hunt.loadHunt(data.getCompoundOrEmpty("hunt"),actors);
+        else {
+            s.first.loadTask(data.getCompoundOrEmpty("worker"));
+            if(s.runner!=null)s.runner.loadTask(data.getCompoundOrEmpty("route"));
+            if(s.team!=null)s.team.loadCrew(data.getCompoundOrEmpty("crew"),actors);
+            if(s.second!=null)s.second.loadTask(data.getCompoundOrEmpty("second"));
+        }
+        var roster=s.actors();
+        if(roster.size()!=actors.size() || !new java.util.HashSet<>(roster).containsAll(actors.values()))
+            throw new IllegalArgumentException("Incomplete bot roster");
+        s.supplies.loadLink(data.getCompoundOrEmpty("supplies"));
+        return s;
     }
 
     static Session start(ServerPlayer p,Mode mode,boolean ai,boolean self,ServerPlayer guest) {
@@ -269,6 +379,7 @@ final class Session implements AutoCloseable {
 
     void pause() {
         paused=!paused;
+        if(!paused && self)Drive.connect(owner);
         if(paused){rest();if(self)Drive.publish(false);}
         message(paused?"Actions paused. The world is still running.":"Resumed.");
     }

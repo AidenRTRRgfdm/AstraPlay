@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -37,7 +39,7 @@ final class CastPortal {
     private final BlockPos stand,base;
     private final Direction front,right;
     private final ArrayList<BlockPos> sources=new ArrayList<>();
-    private final int started;
+    private int started;
     private int phase,index,lastStep,needed,tries;
     private BlockPos pouredWater,lastScoop;
     private boolean cleared,backed,drained,ready,aborting;
@@ -49,6 +51,68 @@ final class CastPortal {
         w=worker;bot=w.bot;world=bot.level();
         base=stand.relative(front,2);started=lastStep=bot.tickCount;
     }
+    CompoundTag saveTask(){
+        var d=new CompoundTag();
+        TaskState.put(d,"Stand",stand);d.putString("Front",front.name());
+        d.putLongArray("Sources",sources.stream().mapToLong(BlockPos::asLong).toArray());
+        d.putInt("Phase",phase);d.putInt("Index",index);d.putInt("Needed",needed);
+        d.putInt("Age",bot.tickCount-started);d.putInt("Idle",bot.tickCount-lastStep);d.putInt("Tries",tries);
+        d.putBoolean("Water",pouredWater!=null);TaskState.put(d,"Scoop",lastScoop);
+        d.putBoolean("Cleared",cleared);d.putBoolean("Backed",backed);d.putBoolean("Drained",drained);
+        d.putBoolean("Ready",ready);d.putBoolean("Aborting",aborting);
+        return d;
+    }
+
+    static CastPortal restore(Worker w,CompoundTag d){
+        var stand=TaskState.pos(d,"Stand",w.bot,64);
+        var front=TaskState.facing(d);
+        if(stand==null || front==null)return null;
+        var plan=new CastPortal(w,stand,front);
+        // The original bank is no longer pristine. Keep the source list, but only
+        // allow cells in the original search strip and recheck lava on every scoop.
+        long[] sources=d.getLongArray("Sources").orElse(null);
+        if(sources==null || sources.length<10 || sources.length>28)return null;
+        for(long encoded:sources){
+            var p=BlockPos.of(encoded);
+            int dx=p.getX()-stand.getX(),dz=p.getZ()-stand.getZ();
+            int depth=-dx*front.getStepX()-dz*front.getStepZ();
+            int x=dx*plan.right.getStepX()+dz*plan.right.getStepZ();
+            if(p.getY()!=stand.getY()-1 || depth<1 || depth>4 || Math.abs(x)>3 || plan.sources.contains(p))return null;
+            plan.sources.add(p);
+        }
+        plan.phase=d.getIntOr("Phase",-1);plan.index=d.getIntOr("Index",-1);
+        if(plan.phase<0 || plan.phase>POURS.length || plan.index<0 ||
+                plan.index>(plan.phase==POURS.length?0:POURS[plan.phase].length))return null;
+        if(d.getBooleanOr("Water",false)){
+            if(plan.phase>=POURS.length)return null;
+            plan.pouredWater=plan.cell(plan.phase,3);
+        }
+        plan.lastScoop=TaskState.pos(d,"Scoop",w.bot,72);
+        if(plan.lastScoop!=null && !plan.sources.contains(plan.lastScoop))return null;
+        plan.needed=d.getIntOr("Needed",0);
+        if(plan.needed<3 || plan.needed>19)return null;
+        plan.started-=TaskState.number(d,"Age",1401);plan.lastStep-=TaskState.number(d,"Idle",261);
+        plan.tries=TaskState.number(d,"Tries",461);
+        plan.cleared=d.getBooleanOr("Cleared",false);plan.backed=d.getBooleanOr("Backed",false);
+        plan.drained=d.getBooleanOr("Drained",false);plan.ready=d.getBooleanOr("Ready",false);
+        plan.aborting=d.getBooleanOr("Aborting",false);
+        plan.poured=plan.index;
+        for(int i=0;i<plan.phase;i++)plan.poured+=POURS[i].length;
+        plan.validateOnResume=true;
+        return plan;
+    }
+
+    private boolean validateOnResume;
+    private boolean intact(){
+        if(pouredWater!=null && !Survey.Find.WATER.check.test(world.getBlockState(pouredWater)))return false;
+        int left=poured;
+        for(var group:POURS)for(var xy:group){
+            if(left--<=0)return true;
+            if(!world.getBlockState(cell(xy[0],xy[1])).is(Blocks.OBSIDIAN))return false;
+        }
+        return true;
+    }
+
     CastPortal resume(Worker next) {
         CastPortal active=new CastPortal(next,stand,front);
         active.sources.addAll(sources);
@@ -308,6 +372,11 @@ final class CastPortal {
     void tick(){
         if(lit || stalled)return;
         if(world!=bot.level() || !world.isLoaded(stand)){stalled=true;return;}
+        if(validateOnResume){
+            validateOnResume=false;
+            if(world.getBlockState(base).is(Blocks.NETHER_PORTAL)){lit=true;return;}
+            if(!intact())abort("casting site changed");
+        }
         if(bot.tickCount-lastStep>(phase>=POURS.length?260:155) || bot.tickCount-started>1400)abort("no progress at "+poured+"/10");
         if(aborting) {
             // Return a carried bucket to its own source when safe. Do not pour

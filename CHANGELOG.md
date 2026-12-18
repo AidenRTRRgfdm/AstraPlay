@@ -1,5 +1,13 @@
 # AstraPlay releases
 
+## 1.4.9 · Minecraft Java 1.21.11
+
+- Choose **Save and Quit** to keep your bots. Reopen the same world with the same account to resume active local groups. Paused groups stay paused.
+- Bots keep their identities, positions, jobs, speedrun progress, effects and gear. Shared packs keep each miner’s pickaxe wear. Furnace batches and portal builds can continue after loading.
+- **K → Stop all** still dismisses the bots. They stay gone on the next visit.
+- **Play as me** and **GPT-6.3 Astra** require **J → Resume** after loading. Manhunt returns with the host alone. Start a new friend hunt to invite guests again.
+- Saving begins with 1.4.9. Bots do no work while the world is closed.
+
 ## 1.4.8 · Minecraft Java 1.21.11
 
 - Opening your world to friends and guests joining no longer stop existing groups or empty their inventories. Press **J → Enable for this world** before starting new groups while hosting.

@@ -1,5 +1,7 @@
 package dev.astraplay;
 
+import net.minecraft.nbt.CompoundTag;
+
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Comparator;
@@ -44,6 +46,53 @@ final class Runner {
     Runner(Worker worker) {
         w=worker;bot=w.bot;bag=w.bag;trip=new Expedition(this);fire=new Smelting(this);
         previous=tableWorld=bot.level();
+    }
+
+    CompoundTag saveTask() {
+        var d=new CompoundTag();
+        int t=bot.tickCount;
+        d.putString("Level",previous.dimension().identifier().toString());
+        d.putInt("Best",best);d.putString("Milestone",milestone);
+        d.putString("Goal",goal().name());d.putInt("Gathered",gathered);
+        d.putInt("GoalAge",t-goalStart);TaskState.deadline(d,"GoalTime",t,goalUntil);
+        d.putBoolean("Stocked",stocked);d.putBoolean("ArmorDone",armorDone);
+        d.putInt("ArmorSearch",armorSearch);
+        if(lastMode!=null)d.putString("ArmorMode",lastMode.name());
+        if(tableWorld==previous){
+            TaskState.put(d,"Table",table);TaskState.put(d,"Placed",placedTable);
+            TaskState.deadline(d,"Pack",t,packUntil);TaskState.deadline(d,"Retry",t,packRetry);
+            d.putInt("Miss",tableMiss);
+        }
+        TaskState.deadline(d,"Wait",t,waitUntil);
+        if(kitUntil!=0)d.putInt("Kit",Math.max(0,kitUntil-t));
+        d.put("Fire",fire.saveTask());d.put("Trip",trip.saveTask());
+        return d;
+    }
+
+    void loadTask(CompoundTag d) {
+        if(d.isEmpty())return;
+        int t=bot.tickCount;
+        best=TaskState.number(d,"Best",17);
+        String saved=d.getStringOr("Milestone","Start");
+        if(!saved.isBlank() && saved.length()<=64)milestone=saved;
+        intent=TaskState.choice(d,"Goal",Goal.class,Goal.PROGRESS);
+        gathered=TaskState.number(d,"Gathered",4096);
+        goalStart=t-TaskState.number(d,"GoalAge",600);
+        goalUntil=TaskState.until(d,"GoalTime",t,600);
+        stocked=d.getBooleanOr("Stocked",false);
+        lastMode=TaskState.choice(d,"ArmorMode",Gear.Mode.class,null);
+        armorDone=d.getBooleanOr("ArmorDone",false);armorSearch=TaskState.number(d,"ArmorSearch",1800);
+        previous=tableWorld=bot.level();
+        if(!d.getStringOr("Level","").equals(previous.dimension().identifier().toString())){
+            trip.arrived();return;
+        }
+        table=TaskState.target(d,"Table",bot,64,Find.WORKBENCH.check);
+        placedTable=TaskState.target(d,"Placed",bot,64,Find.WORKBENCH.check);
+        tableMiss=TaskState.number(d,"Miss",150);
+        packUntil=TaskState.until(d,"Pack",t,230);packRetry=TaskState.until(d,"Retry",t,260);
+        waitUntil=TaskState.until(d,"Wait",t,30);
+        if(d.contains("Kit"))kitUntil=Math.max(1,t+TaskState.number(d,"Kit",1200));
+        fire.loadTask(d.getCompoundOrEmpty("Fire"));trip.loadTask(d.getCompoundOrEmpty("Trip"));
     }
 
     void goal(Goal plan,int ticks) {

@@ -49,6 +49,7 @@ public final class AstraPlay implements ModInitializer {
     public record Group(int id,String label,String status,int size,boolean selected,boolean paused,boolean ai) {}
     private static final java.util.LinkedHashMap<Integer,Session> games=new java.util.LinkedHashMap<>();
     private static Session current,running;
+    private static WorldBots saved;
     private static volatile List<Group> roster=List.of();
     public static List<Group> groups(){return roster;}
     public static View blank(){return IDLE;}
@@ -216,16 +217,28 @@ public final class AstraPlay implements ModInitializer {
             root.then(armor);
             dispatcher.register(root);
         });
-        ServerLifecycleEvents.SERVER_STARTED.register(server->{if(local(server))Lessons.load();});
+        ServerLifecycleEvents.SERVER_STARTED.register(server->{
+            if(local(server)){Lessons.load();saved=new WorldBots(server);}
+        });
+        ServerLifecycleEvents.BEFORE_SAVE.register((server,flush,force)->{
+            if(saved!=null && local(server))saved.checkpoint(games,current);
+        });
         ServerTickEvents.START_SERVER_TICK.register(AstraPlay::tick);
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{
+            if(saved!=null)saved.leave(games,current);
+            saved=null;
             finish("World closed",false);CreatorSkins.clear();sharing=hasGuests=false;huntFriends=List.of();intent=null;invitation=null;events=List.of();plans=List.of();
         });
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->guestJoined(handler.player,server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
             // Network disconnect can arrive while the server is iterating its tracked entities.
             ServerPlayer left=handler.player;
+            if(saved!=null && saved.owns(left)) {
+                saved.leave(games,current);
+                return;
+            }
             server.execute(()->{
+                if(saved==null || saved.closing())return;
                 if(invitation!=null && left==invitation.host)cancel("Host left.");
                 else if(invitation!=null && invitation.includes(left))withdraw(left);
                 for(var group:List.copyOf(games.values())) {
@@ -583,7 +596,14 @@ public final class AstraPlay implements ModInitializer {
     }
 
     private static void tick(MinecraftServer server) {
-        if(!local(server))return;
+        if(!local(server) || saved==null || saved.closing())return;
+        if(saved.waiting()) {
+            ServerPlayer owner=saved.owner();
+            if(owner==null || owner.isRemoved() || !owner.isAlive() || !owner.connection.hasClientLoaded())return;
+            current=saved.open(owner,games);
+            refresh();
+        }
+        if(!games.isEmpty() && saved.owner()==null){saved.leave(games,current);return;}
         hasGuests=server.getPlayerList().getPlayerCount()>1;
         if(!hasGuests)huntFriends=List.of();
         else if(server.getTickCount()%5==0)huntFriends=server.getPlayerList().getPlayers().stream()
