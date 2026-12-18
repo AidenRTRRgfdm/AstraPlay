@@ -10,7 +10,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -48,7 +50,7 @@ final class Hands {
             BlockPos q=p.relative(d);
             if (d!=Direction.DOWN && w.isLoaded(q) && w.getFluidState(q).is(FluidTags.LAVA)) return true;
         }
-        return false;
+        return Terrain.burnsBelow(w,p);
     }
 
     static boolean natural(BlockState s) {
@@ -62,14 +64,50 @@ final class Hands {
                 ||s.is(BlockTags.IRON_ORES)||s.is(BlockTags.COAL_ORES)||s.is(BlockTags.DIAMOND_ORES));
     }
 
+    // Only after pathfinding has failed. A fence seen outside a generated
+    // fortress is never a reason to start tunneling through a build.
+    boolean openPassage(BlockPos goal) {
+        var w=bot.level();
+        if(w.dimension()!=net.minecraft.world.level.Level.NETHER || !bot.onGround() ||
+                !(bot instanceof Avatar a) || a.practice || bot.isUsingItem())return false;
+        BlockPos feet=bot.blockPosition();
+        BlockPos choice=null;
+        double best=feet.distSqr(goal);
+        for(var dir:Direction.Plane.HORIZONTAL) {
+            var step=feet.relative(dir);
+            var beyond=step.relative(dir);
+            if(step.distSqr(goal)>=best || !w.getWorldBorder().isWithinBounds(step) ||
+                    !Terrain.floor(w,step.below()) || !Terrain.stand(w,beyond) ||
+                    !w.getFluidState(beyond).isEmpty() || w.getBlockState(beyond).is(Blocks.NETHER_PORTAL) ||
+                    w.getBlockState(step.above(2)).getBlock() instanceof FallingBlock)continue;
+            BlockPos cut=null;
+            boolean safe=true;
+            for(int y=1;y>=0;y--) {
+                var p=step.above(y);
+                var state=w.getBlockState(p);
+                if(state.isAir())continue;
+                if(!(state.is(Blocks.NETHER_BRICK_FENCE) || state.is(Blocks.NETHER_BRICKS) || state.is(Blocks.NETHERRACK)) ||
+                        unsafe(p) || !w.structureManager().getStructureWithPieceAt(p,s->s.is(BuiltinStructures.FORTRESS)).isValid()) {
+                    safe=false;break;
+                }
+                if(cut==null && Terrain.see(bot,p)!=null)cut=p;
+            }
+            if(safe && cut!=null){choice=cut;best=step.distSqr(goal);}
+        }
+        return choice!=null && mine(choice);
+    }
+
     boolean mine(BlockPos p) {
         var w=bot.level();
         if (!w.isLoaded(p) || bot.isUsingItem()) return false;
         var s=w.getBlockState(p);
-        if(s.isAir() || s.hasBlockEntity() || s.getDestroySpeed(w,p)<0 || unsafe(p)) return false;
+        if(s.isAir() || s.hasBlockEntity() || s.getDestroySpeed(w,p)<0 || unsafe(p)) {
+            if(p.equals(digging))stop();
+            return false;
+        }
         BlockHitResult hit=Terrain.see(bot,p);
         if(hit==null)return false;
-        bag.tool(s);
+        if(!bag.tool(s)){stop();return false;}
         if(s.requiresCorrectToolForDrops() && !bot.hasCorrectToolForDrops(s))return false;
         if(!p.equals(digging)) {
             stop(); digging=p.immutable();

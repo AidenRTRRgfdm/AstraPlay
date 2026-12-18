@@ -204,7 +204,7 @@ final class Manhunt implements AutoCloseable {
     }
     void idle(){
         for(Hunter h:party)if(h.live()){
-            h.actor.idle();h.w.hands.stop();h.actor.stopUsingItem();
+            h.actor.idle();h.w.hands.stop();h.w.boat.stop();h.actor.stopUsingItem();
             if(!started && h.target!=null)h.actor.look(h.target.player.getEyePosition());
         }
     }
@@ -274,13 +274,13 @@ final class Manhunt implements AutoCloseable {
             var target=h.target.player;
             // Rotate the starting slot so a large pack shares the pathfinding
             // budget. Retain brief movement input between decisions.
-            if(count>16 && j>0 && !h.actor.isUsingItem() && h.w.hands.digging==null &&
+            if(count>16 && j>0 && !h.w.boat.riding() && !h.actor.isUsingItem() && h.w.hands.digging==null &&
                 !h.actor.isInLava() && !h.actor.isInWater() &&
                 (j>6 && System.nanoTime()>deadline || (i+elapsed)%Math.min(4,1+count/24)!=0)){
                 if(elapsed-h.lastAction>4)h.actor.idle();
                 continue;
             }
-            if(j>0 && (h.actor.level()!=target.level() || h.actor.distanceToSqr(target)>7*7) &&
+            if(j>0 && !h.w.boat.riding() && (h.actor.level()!=target.level() || h.actor.distanceToSqr(target)>7*7) &&
                  h.w.hands.digging==null && !h.actor.isUsingItem()) {
                 if(count<=16 && (elapsed+i)%2==0 && h.actor.distanceToSqr(target)>16*16)continue;
                 if(j>1 && System.nanoTime()>deadline)continue;
@@ -357,6 +357,11 @@ final class Manhunt implements AutoCloseable {
             if(distance>6 && (w.bag.eat() || w.gear.nearby()))return;
             if(distance>6 && w.recovery.check(null,true))return;
             if(route) {
+                var frame=PortalTransit.at(actor.level(),gate);
+                if(frame!=null) {
+                    PortalTransit.approach(w,frame.entry(n),true);
+                    return;
+                }
                 Vec3 step=Vec3.atBottomCenterOf(gate).subtract(actor.position());
                 w.action="Following through portal";
                 if(step.horizontalDistance()<1.6 && Math.abs(step.y)<2.2) {

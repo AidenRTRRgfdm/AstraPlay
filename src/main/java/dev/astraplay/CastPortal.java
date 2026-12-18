@@ -219,12 +219,15 @@ final class CastPortal {
         }
         return false;
     }
+    static boolean clearForLava(ServerLevel world,BlockPos at) {
+        return world.getEntitiesOfClass(net.minecraft.world.entity.Entity.class,new AABB(at).inflate(.2),e->e.isAlive() &&
+                (e instanceof net.minecraft.world.entity.LivingEntity || e instanceof net.minecraft.world.entity.item.ItemEntity)).isEmpty();
+    }
     private boolean pour(Item item,BlockPos at) {
         if(!w.bag.has(item) || !world.isLoaded(at) || !world.getWorldBorder().isWithinBounds(at))return false;
         BlockState state=world.getBlockState(at);
         if(!state.canBeReplaced() || state.hasBlockEntity())return false;
-        if(item==Items.LAVA_BUCKET && (!cooled(at) || !world.getEntities(bot,new AABB(at).inflate(.2),
-            e->e.isAlive() && e instanceof net.minecraft.world.entity.LivingEntity).isEmpty()))return false;
+        if(item==Items.LAVA_BUCKET && (!cooled(at) || !clearForLava(world,at)))return false;
         for(Direction d:List.of(front,Direction.DOWN,right,right.getOpposite(),Direction.UP)) {
             BlockPos support=at.relative(d);
             if(!solid(support))continue;
@@ -311,7 +314,7 @@ final class CastPortal {
             // onto land to empty the bucket. A filled bucket can stay in the bag.
             w.action="Leaving casting site";
             if(w.bag.has(Items.LAVA_BUCKET) && lastScoop!=null && world.getBlockState(lastScoop).isAir() &&
-               world.getEntities(bot,new AABB(lastScoop),e->e instanceof net.minecraft.world.entity.LivingEntity).isEmpty() &&
+               clearForLava(world,lastScoop) &&
                execute(Items.LAVA_BUCKET,Vec3.atCenterOf(lastScoop.below()).add(0,.48,0),lastScoop,false))return;
             if(pouredWater!=null && w.bag.has(Items.BUCKET) && bot.tickCount-lastStep<12 && !waterBack())return;
             stalled=true;return;

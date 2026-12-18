@@ -35,7 +35,7 @@ final class TeamPack extends AbstractContainerMenu implements PackWindow {
         if(s.mode.duel()){s.message("Open each practice pack separately.");return;}
         var team=s.actors().stream().filter(p->p instanceof Avatar a && !a.practice && a.isAlive() && !p.isRemoved() && p!=s.owner).toList();
         if(team.isEmpty()){s.message("Add a living teammate first.");return;}
-        if(s.supplies.mode()==SupplyLink.Mode.FULL){BotPack.open(s,team.getFirst().getPlainTextName());return;}
+        if(s.supplies.mode()==SupplyLink.Mode.FULL){BotPack.open(s,team.getFirst().getPlainTextName(),true);return;}
         if(s.owner.containerMenu!=s.owner.inventoryMenu){s.message("Close the other inventory first.");return;}
         if(!s.owner.isSpectator())s.preparePack();
         String title="All packs • "+(s.owner.isSpectator()?"View only":s.supplies.mode().label);

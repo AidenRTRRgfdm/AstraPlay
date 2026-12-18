@@ -1,6 +1,11 @@
 package dev.astraplay;
 
+import java.util.ArrayList;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
@@ -26,13 +31,14 @@ final class BotPack extends AbstractContainerMenu implements PackWindow {
     private final SimpleContainer divider=new SimpleContainer(4);
 
     @Override public boolean belongs(Session s){return session==s;}
-    static void open(Session s,String name) {
+    static void open(Session s,String name) {open(s,name,false);}
+    static void open(Session s,String name,boolean all) {
         ServerPlayer bot=s.named(name);
         if(!(bot instanceof Avatar a) || !bot.isAlive()) {s.message("Select a live bot from Edit bots.");return;}
         boolean readOnly=s.owner.isSpectator();
         if(s.owner.containerMenu!=s.owner.inventoryMenu) {s.message("Close the other inventory first.");return;}
         if(!readOnly)s.preparePack();
-        var title=Component.literal(a.getPlainTextName()+(readOnly?"  /  View only":a.shared==null?"  /  Gear and pack":"  /  Shared"));
+        var title=Component.literal((all?"All bots":a.getPlainTextName())+(readOnly?"  /  View only":a.shared==null?"  /  Gear and pack":"  /  Shared"));
         var menu=new SimpleMenuProvider((id,inv,who)->new BotPack(id,inv,s,a),title);
         if(s.owner.openMenu(menu).isPresent())AstraPlay.note("Opened "+a.getPlainTextName()+" inventory");
     }
@@ -55,6 +61,45 @@ final class BotPack extends AbstractContainerMenu implements PackWindow {
         for(int row=1;row<=3;row++)for(int x=0;x<9;x++)botSlot(9*row+x,x,row,null);
         for(int x=0;x<9;x++)botSlot(x,x,4,null);
         addStandardInventorySlots(owner,8,121);
+        updatePicks();
+    }
+
+    // This locked pane can report the selected miner's uses without sending
+    // a different, withdrawable pickaxe to each client.
+    private void updatePicks() {
+        if(actor.shared==null)return;
+        var lines=new ArrayList<Component>();
+        var inv=actor.getInventory();
+        for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
+            var tool=inv.getItem(i);
+            if(!tool.is(ItemTags.PICKAXES) || !tool.isDamageableItem())continue;
+            int max=tool.getMaxDamage(),left=max-actor.shared.used(actor,tool);
+            var label=Component.literal((i<9?"Hotbar "+(i+1):"Pack "+(i-8))+" · ")
+                    .append(tool.getHoverName()).append(" · "+(left>0?left+" / "+max:"Broken"));
+            lines.add(label.withStyle(left>0?ChatFormatting.WHITE:ChatFormatting.RED));
+        }
+        var pane=new ItemStack(lines.isEmpty()?Items.GRAY_STAINED_GLASS_PANE:Items.CYAN_STAINED_GLASS_PANE);
+        pane.set(DataComponents.CUSTOM_NAME,Component.literal(lines.isEmpty()?"← Armor    •    Offhand →":
+                actor.getPlainTextName()+" · Pickaxe durability"));
+        if(!lines.isEmpty())pane.set(DataComponents.LORE,new ItemLore(lines));
+        divider.setItem(0,pane);
+    }
+    @Override public void clicked(int index,int button,ClickType type,Player player) {
+        var pack=actor.shared;
+        if(pack==null){super.clicked(index,button,type,player);return;}
+        var cursor=getCarried();
+        var slot=index>=0 && index<END?getSlot(index):null;
+        var from=slot==null?ItemStack.EMPTY:slot.getItem();
+        super.clicked(index,button,type,player);
+        if(slot!=null && type==ClickType.PICKUP) {
+            pack.moved(from,getCarried());
+            pack.moved(cursor,slot.getItem());
+        }
+        updatePicks();
+    }
+    @Override public void broadcastChanges() {
+        if(spectator && actor.tickCount%10==0)updatePicks();
+        super.broadcastChanges();
     }
 
     private void botSlot(int index,int x,int row,EquipmentSlot equipment) {

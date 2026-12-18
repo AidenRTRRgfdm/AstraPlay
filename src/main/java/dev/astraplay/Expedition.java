@@ -119,8 +119,12 @@ final class Expedition {
     // fight otherwise sends a runner home before it has collected eyes.
     boolean clearDoorway(){
         ServerLevel world=a.level();
-        if(doorway==null || a.blockPosition().distSqr(doorway)>36 || world.dimension()==Level.END)return false;
-        boolean intentional=world.dimension()==Level.NETHER?bag.count(Items.ENDER_EYE)>=EYES:returnForEyes;
+        if(world.dimension()==Level.END)return false;
+        if((doorway==null || a.blockPosition().distSqr(doorway)>36) && PortalTransit.lit(world,a.blockPosition())) {
+            doorway=nearbyDoorway();exit=null;
+        }
+        if(doorway==null || a.blockPosition().distSqr(doorway)>36)return false;
+        boolean intentional=world.dimension()==Level.NETHER?bag.count(Items.ENDER_EYE)>=EYES:returnForEyes || portal!=null;
         if(intentional && !a.isOnPortalCooldown() && a.tickCount-enterTime>=12)return false;
         boolean inside=world.getBlockState(a.blockPosition()).is(Blocks.NETHER_PORTAL);
         if(!inside && (a.tickCount-enterTime>20 || a.blockPosition().distSqr(doorway)>6))return false;
@@ -443,7 +447,13 @@ final class Expedition {
         w.action=end?"Entering the End":"Entering Nether portal";
         if(!world.isLoaded(p)) {w.travel(p,0.5,false);return;}
         if (!end) {
-            for(int i=0;i<4 && world.getBlockState(p.below()).is(Blocks.NETHER_PORTAL);i++)p=p.below();
+            var gate=PortalTransit.at(world,p);
+            if(gate==null){portal=null;return;}
+            if(p.distSqr(a.blockPosition())<=12*12 && !a.isOnPortalCooldown() && w.survey.team!=null)
+                w.survey.team.crossTogether(w,gate);
+            if(a instanceof Avatar actor && p.distSqr(a.blockPosition())<9)actor.crossing();
+            if(PortalTransit.lit(world,a.blockPosition()))return;
+            p=gate.entry(0);
         }
         Vec3 delta=Vec3.atBottomCenterOf(p).subtract(a.position());
         if(delta.horizontalDistance()<1.8 && Math.abs(delta.y)<1.65) {
@@ -507,7 +517,6 @@ final class Expedition {
             boolean blocked=hit.getType()==HitResult.Type.BLOCK && !spawner.equals(hit.getBlockPos());
             if(spawner.distSqr(a.blockPosition())>64 || blocked){
                 w.action="Approaching blaze spawner";
-                if(blocked && Hands.natural(a.level().getBlockState(hit.getBlockPos())) && w.hands.mine(hit.getBlockPos()))return;
                 if(!w.travel(spawner,blocked?1.25:5,true)){nearby.skip(spawner);spawner=null;w.nav.reset();}
             } else {w.action="Waiting for blazes";Drive.look(a,Vec3.atCenterOf(spawner));}
             return;

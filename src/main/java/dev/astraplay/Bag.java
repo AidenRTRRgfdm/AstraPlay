@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
@@ -19,6 +20,8 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 final class Bag {
@@ -30,9 +33,17 @@ final class Bag {
     Bag(ServerPlayer bot) { this.bot=bot; this.inv=bot.getInventory();space=new PackSpace(this); }
     boolean makeRoom(ItemStack incoming){return space.makeRoom(incoming);}
 
+    private boolean broken(ItemStack stack) {
+        return bot instanceof Avatar a && a.shared!=null && a.shared.broken(a,stack);
+    }
+    private int uses(ItemStack stack) {
+        int used=bot instanceof Avatar a && a.shared!=null?a.shared.used(a,stack):stack.getDamageValue();
+        return Math.max(0,stack.getMaxDamage()-used);
+    }
+
     int count(Predicate<ItemStack> filter) {
         int n=0;
-        for (ItemStack s:inv.getNonEquipmentItems()) if(!s.isEmpty() && filter.test(s)) n+=s.getCount();
+        for (ItemStack s:inv.getNonEquipmentItems()) if(!s.isEmpty() && filter.test(s) && !broken(s)) n+=s.getCount();
         return n+(link==null?0:link.count(this,filter));
     }
     int count(Item item) { return count(s->s.is(item)); }
@@ -43,12 +54,12 @@ final class Bag {
         return bot instanceof Avatar a && a.shared!=null && a.shared.inUse(slot);
     }
     int find(Predicate<ItemStack> filter) {
-        for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isEmpty() && filter.test(inv.getItem(i)) && !busy(i))return i;
+        for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isEmpty() && filter.test(inv.getItem(i)) && !broken(inv.getItem(i)) && !busy(i))return i;
         return link==null?-1:link.withdraw(this,filter);
     }
 
     boolean equip(int slot) {
-        if (slot<0 || slot>=Inventory.INVENTORY_SIZE) return false;
+        if (slot<0 || slot>=Inventory.INVENTORY_SIZE || broken(inv.getItem(slot))) return false;
         if (Inventory.isHotbarSlot(slot)) inv.setSelectedSlot(slot);
         else {
             int sel=inv.getSelectedSlot();
@@ -86,7 +97,11 @@ final class Bag {
         if(stack.isEmpty())return;
         inv.add(stack);
         if(!stack.isEmpty() && makeRoom(stack))inv.add(stack);
-        if(!stack.isEmpty())bot.drop(stack,false);
+        if(!stack.isEmpty()) {
+            var drop=bot.drop(stack,false);
+            // Keep overflow by the bot instead of throwing it across a ledge.
+            if(drop!=null && bot instanceof Avatar)drop.setDeltaMovement(0,0,0);
+        }
         if(link!=null)link.dirty();
     }
 
@@ -94,25 +109,53 @@ final class Bag {
         int durability=0;
         for(int i=0;i<Inventory.INVENTORY_SIZE;i++){
             ItemStack s=inv.getItem(i);
-            if(s.is(item))durability+=Math.max(0,s.getMaxDamage()-s.getDamageValue());
+            if(s.is(item))durability+=uses(s);
         }
         return durability;
     }
-    void tool(BlockState state) {
-        int best=-1; float speed=1;
+    // A Silk Touch tool returns the block itself. For flint or ore drops,
+    // rank usable tools by Fortune first and mining speed second.
+    private static int yieldRank(ItemStack stack) {
+        int fortune=0;
+        if(stack.isEnchanted())for(var enchantment:stack.getEnchantments().entrySet()) {
+            if(enchantment.getKey().is(Enchantments.SILK_TOUCH))return -1;
+            if(enchantment.getKey().is(Enchantments.FORTUNE))fortune=enchantment.getIntValue();
+        }
+        return fortune;
+    }
+    boolean tool(BlockState state) {
+        boolean gravel=state.is(Blocks.GRAVEL);
+        boolean ore=state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COAL_ORES);
+        boolean rock=state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE);
+        int best=-1,bestRank=-1,empty=-1,plain=-1,other=-1;
+        float speed=1;
         for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
-            ItemStack s=inv.getItem(i);
-            if (s.isEmpty()) continue;
-            float v=s.getDestroySpeed(state);
-            if (state.requiresCorrectToolForDrops() && !s.isCorrectToolForDrops(state)) continue;
-            if(s.is(Items.IRON_PICKAXE) && s.getMaxDamage()-s.getDamageValue()<105 &&
-                    !state.is(net.minecraft.tags.BlockTags.DIAMOND_ORES))v=Math.min(v,2.8f);
-            if (v>speed) { best=i; speed=v; }
+            ItemStack stack=inv.getItem(i);
+            if(stack.isEmpty()){if(empty<0)empty=i;continue;}
+            if(broken(stack) || state.requiresCorrectToolForDrops() && !stack.isCorrectToolForDrops(state))continue;
+            int rank=gravel || ore || rock?yieldRank(stack):0;
+            if(gravel) {
+                if(rank<0 || busy(i))continue;
+                if(plain<0 && !stack.isDamageableItem())plain=i;
+                if(other<0)other=i;
+            }
+            // Fortune never increases cobblestone drops.
+            if(rock && rank>0)rank=0;
+            float v=stack.getDestroySpeed(state);
+            if(v<=1 && rank<=0)continue;
+            if(stack.is(Items.IRON_PICKAXE) && uses(stack)<105 && !state.is(BlockTags.DIAMOND_ORES))
+                v=Math.min(v,2.8f);
+            if(rank>bestRank || rank==bestRank && v>speed){best=i;speed=v;bestRank=rank;}
         }
-        if(best>=0) equip(best);
-        else if(bot.getMainHandItem().isDamageableItem()) {
-            for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isDamageableItem()) {equip(i);break;}
+        if(best>=0 && equip(best))return true;
+        if(gravel) {
+            // Even an unenchanted fist is better than repeatedly picking up
+            // the same gravel. Never spend the team's last Silk Touch tool.
+            return empty>=0 && equip(empty) || plain>=0 && equip(plain) || other>=0 && equip(other);
         }
+        if(bot.getMainHandItem().isDamageableItem())
+            for(int i=0;i<Inventory.INVENTORY_SIZE;i++)if(!inv.getItem(i).isDamageableItem() && equip(i))break;
+        return true;
     }
 
     void combatItem(boolean axe) {

@@ -68,6 +68,25 @@ final class Session implements AutoCloseable {
     private String lastBrain="";
     private int ticks,gameTicks,announce,waiting,roundCountdown;
     private boolean closed;
+    private PortalTransit followGate;
+    private int followUntil;
+    private BlockPos ownerPoint;
+    private ServerLevel ownerWorld;
+
+    // Allow an ordinary Follow group time to reach the owner's last doorway.
+    // A dimension change elsewhere still ends the session as before.
+    private boolean followingThrough() {
+        if(mode!=Mode.FOLLOW || self)return false;
+        if(ownerWorld!=null && ownerWorld!=owner.level() && ownerWorld==a.level()) {
+            followGate=PortalTransit.near(ownerWorld,ownerPoint);
+            followUntil=gameTicks+1200;
+            if(followGate!=null)first.reset();
+        }
+        ownerWorld=owner.level();ownerPoint=owner.blockPosition();
+        if(ownerWorld==a.level())followGate=null;
+        return followGate!=null && followGate.world()==a.level() && gameTicks<followUntil &&
+                PortalTransit.lit(a.level(),followGate.first());
+    }
     boolean paused,ko;
     private boolean hud=true;
     String result="";
@@ -274,7 +293,7 @@ final class Session implements AutoCloseable {
     }
 
     private void rest() {
-        first.hands.stop();
+        first.hands.stop();first.boat.stop();
         Drive.idle(a);a.stopUsingItem();
         if(self){a.setSprinting(false);a.setShiftKeyDown(false);}
         if(b!=null){b.idle();b.stopUsingItem();}
@@ -307,7 +326,8 @@ final class Session implements AutoCloseable {
         }
         if (b!=null && (!b.isAlive() || b.isRemoved())) {result=self?"You won the duel":"Astra won the match";return true;}
         if (mode==Mode.DUEL && (owner.isSpectator() || owner.isCreative())) {result="Duel ended";return true;}
-        if (mode!=Mode.RUN && mode!=Mode.MATCH && (a.level()!=owner.level() || a.distanceToSqr(owner)>128*128) ||
+        if (mode!=Mode.RUN && mode!=Mode.MATCH && !followingThrough() &&
+                (a.level()!=owner.level() || a.distanceToSqr(owner)>128*128) ||
                 b!=null && (b.level()!=a.level() || b.distanceToSqr(a)>72*72)) {result="Too far away";return true;}
         if(mode.duel() && gameTicks>2400) {result="Time up • draw";return true;}
         if(team!=null && !team.victory().isEmpty()){result=team.victory();return true;}
@@ -367,6 +387,11 @@ final class Session implements AutoCloseable {
 
     private void follow() {
         first.begin();
+        if(followGate!=null) {
+            team.crossTogether(first,followGate);
+            PortalTransit.approach(first,followGate.first(),false);
+            return;
+        }
         Mob target=owner.level().getEntitiesOfClass(Mob.class,owner.getBoundingBox().inflate(10),
             m->m.isAlive() && m instanceof Enemy && (m.getTarget()==owner || m.getTarget()==a) && a.hasLineOfSight(m))
                 .stream().min(java.util.Comparator.comparingDouble(m->a.distanceToSqr(m))).orElse(null);
@@ -380,7 +405,7 @@ final class Session implements AutoCloseable {
             return;
         }
         if(first.recovery.check(null,false))return;
-        if(a.distanceToSqr(owner)>8) {first.action="Following";first.nav.go(owner.blockPosition(),2);}
+        if(a.distanceToSqr(owner)>8) {first.action="Following";first.travel(owner.blockPosition(),2,false);}
         else {Drive.look(a,owner.getEyePosition());first.action="Standing by";}
     }
 

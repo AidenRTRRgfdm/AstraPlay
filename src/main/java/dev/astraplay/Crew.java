@@ -35,6 +35,12 @@ final class Crew implements AutoCloseable {
     // A dropped log can attract dozens of nearby runners. Only one should
     // chase it. Natural pickups and a successor's recovery of drops still work.
     private final java.util.Map<Integer,Worker> pickups=new java.util.HashMap<>();
+    boolean canBuildHere(Worker w){
+        if(lead!=w && lead.bridge.busy() && lead.bot.level()==w.bot.level() && lead.bot.distanceToSqr(w.bot)<100)return false;
+        for(var m:members)if(m.w!=w && m.w.bridge.busy() && m.bot.level()==w.bot.level() &&
+                m.bot.distanceToSqr(w.bot)<100)return false;
+        return true;
+    }
     boolean available(Worker w,int drop){
         Worker owner=pickups.get(drop);
         return owner==null || owner==w || !owner.collecting(drop);
@@ -83,6 +89,21 @@ final class Crew implements AutoCloseable {
     Job initial(){return initial;}
     private ServerLevel lastWorld;
     private BlockPos lastPoint;
+    private PortalTransit passage;
+
+    void crossTogether(Worker starter,PortalTransit gate) {
+        if(starter!=lead || members.isEmpty())return;
+        if(!gate.equals(passage)) {
+            passage=gate;
+            AstraPlay.note(player.getPlainTextName()+" • Team entering Nether portal");
+        }
+        for(var m:members)if(m.bot.level()==gate.world() && !gate.equals(m.crossing)) {
+            m.clearPost();m.w.reset();m.w.combat.release();m.bot.stopUsingItem();
+            m.fighting=m.delivering=false;
+            m.crossing=gate;m.portal=gate.entry(m.slot);m.depart=m.bot.tickCount;
+            m.exit=m.waitingSpot=null;
+        }
+    }
 
     Crew(Session s) {
         session=s;lead=s.first;player=lead.bot;
@@ -119,10 +140,10 @@ final class Crew implements AutoCloseable {
         if(!independent)next.w.reset();
         lead=next.w;player=next.bot;next.bot.helper=false;next.bot.onCollect=null;
         lastPoint=player.blockPosition();lastWorld=player.level();
-        sites.clear();currentSite=null;
+        sites.clear();currentSite=null;passage=null;
         for(var m:members) {
             m.delivering=false;m.clearPost();m.recovered.clear();
-            if(m.bot.level()==player.level())m.portal=null;
+            if(m.bot.level()==player.level()){m.portal=null;m.crossing=null;}
         }
         Runner previous=session.runner;
         session.changeLead(lead,session.mode==Session.Mode.RUN?next.r:null);
@@ -275,22 +296,25 @@ final class Crew implements AutoCloseable {
         for(var m:members){m.w.reset();m.delivering=false;}
     }
     void idle() {
-        for(var m:members) {m.w.hands.stop();m.bot.idle();m.bot.stopUsingItem();}
+        for(var m:members) {m.w.hands.stop();m.w.boat.stop();m.bot.idle();m.bot.stopUsingItem();}
     }
     void tick() {
         admitBatch();
         if(!pickups.isEmpty())pickups.entrySet().removeIf(e->!e.getValue().collecting(e.getKey()));
         if(members.isEmpty()){lastPoint=player.blockPosition();lastWorld=player.level();return;}
         if(lastWorld!=player.level()) {
-            int order=0;
-            for(var m:members) if(m.bot.level()==lastWorld && (m.job()!=Job.SPEEDRUNNER || m.post!=null ||
-                    m.bot.blockPosition().distSqr(lastPoint)<24*24 && !m.r.fire.busy() && !m.r.trip.casting())) {
-                m.portal=lastPoint;
-                m.depart=m.bot.tickCount+order++*12;
-                m.w.reset();
-                m.clearPost();
+            // A player can step into an existing frame without the runner planning it.
+            var gate=PortalTransit.near(lastWorld,lastPoint);
+            if(gate!=null && player.level().dimension()!=Level.END)crossTogether(lead,gate);
+            else if(player.level().dimension()==Level.END) {
+                for(var m:members)if(m.bot.level()==lastWorld) {
+                    m.crossing=null;m.portal=lastPoint;m.w.reset();m.clearPost();
+                }
             }
-            lastWorld=player.level();planAt=0;
+            passage=null;lastWorld=player.level();planAt=0;
+        } else if(session.self && session.runner==null && !player.isOnPortalCooldown() && PortalTransit.lit(player.level(),player.blockPosition())) {
+            crossTogether(lead,PortalTransit.at(player.level(),player.blockPosition()));
+            if(player instanceof Avatar a)a.crossing();
         }
         lastPoint=player.blockPosition();
         for(int i=members.size()-1;i>=0;i--) {
@@ -317,7 +341,8 @@ final class Crew implements AutoCloseable {
         for(int k=0;k<n;k++) {
             Member m=members.get((player.tickCount/2+k)%n);
             try {
-                boolean action=m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
+                boolean action=m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
+                    m.bot.blockPosition().distSqr(m.portal)<9) || m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
                     currentSite!=null && currentSite.level()==m.bot.level() && currentSite.near(m.bot.position(),.15);
                 if(k>0 && !action && ((m.bot.tickCount+m.slot)%2!=0 || System.nanoTime()>end)) {
                     if(m.bot.tickCount-m.lastWork>2)m.bot.idle();
@@ -433,7 +458,9 @@ final class Crew implements AutoCloseable {
         final Runner r;
         final Bag bag;
         Job role,last;
-        BlockPos portal,spreadTo,post;
+        BlockPos portal,spreadTo,post,exit;
+        PortalTransit crossing;
+        int leaveBy;
         PortalSite assigned;
         int postAt,depart;
         int spreadUntil;
@@ -452,7 +479,7 @@ final class Crew implements AutoCloseable {
         }
         void setJob(Job next) {
             planAt=0;benches.release(bot);clearPost();role=next;task=null;escort=null;w.reset();last=null;delivering=fighting=false;
-            portal=null;guardScan=0;threat=null;bot.stopUsingItem();bot.idle();
+            portal=exit=null;crossing=null;guardScan=0;threat=null;bot.stopUsingItem();bot.idle();
         }
         Task task;
         Avatar escort;
@@ -552,7 +579,114 @@ final class Crew implements AutoCloseable {
                 w.action="Guarding portal";
             }
         }
+        boolean transit() {
+            if(crossing!=null) {
+                if(bot.level()!=crossing.world()) {
+                    crossing=null;portal=null;w.reset();clearPost();
+                    exit=PortalTransit.exit(bot,slot);leaveBy=bot.tickCount+28;
+                } else if(bot.level().isLoaded(portal) && !PortalTransit.lit(bot.level(),portal)
+                        || bot.tickCount-depart>1200) {
+                    crossing=null;portal=null;w.reset();
+                } else {
+                    w.begin();
+                    if(w.escapeHazard() || r.trip.escapeLava())return true;
+                    if(bot.isOnPortalCooldown()) {
+                        w.action="Portal cooldown";
+                        if(PortalTransit.lit(bot.level(),bot.blockPosition())) {
+                            var step=PortalTransit.exit(bot,slot);
+                            if(step!=null)w.nav.go(step,.3);
+                        }
+                        return true;
+                    }
+                    PortalTransit.approach(w,portal,session.runner!=null && bot.tickCount-depart>65);
+                    return true;
+                }
+            }
+            if(exit==null && crossing==null && job()!=Job.SPEEDRUNNER &&
+                    PortalTransit.lit(bot.level(),bot.blockPosition())) {
+                exit=PortalTransit.exit(bot,slot);leaveBy=bot.tickCount+28;
+            }
+            if(exit==null)return false;
+            if(bot.tickCount>=leaveBy || bot.blockPosition().equals(exit) || !Terrain.stand(bot.level(),exit)) {
+                exit=null;w.nav.reset();return false;
+            }
+            w.begin();
+            if(w.escapeHazard() || r.trip.escapeLava())return true;
+            bot.crossing();w.action="Clearing portal exit";
+            if(!w.nav.go(exit,.36))exit=null;
+            return true;
+        }
+        private BlockPos waitingSpot;
+        private int spaceAt,spaceUntil;
+
+        // Search outwards along connected floor tiles. A straight ray can
+        // see a ledge across lava but cannot tell the bot how to get there.
+        BlockPos findSpace() {
+            var here=bot.blockPosition();
+            var occupied=new java.util.HashSet<BlockPos>();
+            if(player.level()==bot.level())occupied.add(player.blockPosition());
+            for(var m:members)if(m!=this && m.bot.level()==bot.level()){
+                occupied.add(m.bot.blockPosition());
+                if(m.waitingSpot!=null && m.bot.tickCount<m.spaceUntil)occupied.add(m.waitingSpot);
+            }
+            var seen=new java.util.HashSet<BlockPos>();
+            var queue=new java.util.ArrayDeque<BlockPos>();
+            seen.add(here);queue.add(here);
+            BlockPos best=null;
+            int score=-1;
+            for(int budget=46;!queue.isEmpty() && budget>0;budget--) {
+                var p=queue.removeFirst();
+                for(int n=0;n<4;n++) {
+                    var side=p.relative(net.minecraft.core.Direction.from2DDataValue((slot+n)&3));
+                    var q=Terrain.landing(bot.level(),side,1);
+                    if(q==null || !seen.add(q) || !bot.level().getFluidState(q.below()).isEmpty() ||
+                            bot.level().getBlockState(q.below()).is(net.minecraft.world.level.block.Blocks.NETHER_BRICK_FENCE) ||
+                            PortalTransit.lit(bot.level(),q) || q.getY()>p.getY() && !Terrain.open(bot.level(),p.above(2)))continue;
+                    queue.addLast(q);
+                    if(occupied.contains(q) || q.distSqr(here)<4)continue;
+                    int open=0;
+                    for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                        var other=q.relative(dir);
+                        if(!occupied.contains(other) && Terrain.stand(bot.level(),other))open++;
+                    }
+                    if(open>score){best=q;score=open;}
+                    if(open==4)return q;
+                }
+            }
+            return best;
+        }
+        boolean makeSpace() {
+            int t=bot.tickCount;
+            if(bot.level().dimension()!=Level.NETHER || !bot.onGround() || bot.isOnFire() ||
+                    bot.isUsingItem() || w.hands.digging!=null || w.bridge.busy() ||
+                    t-w.combat.lastSwing<10 || bot.tickCount<spaceAt && waitingSpot==null)return false;
+            if(waitingSpot==null || t>=spaceUntil) {
+                waitingSpot=null;spaceAt=t+12;
+                int crowd=0,rank=0;
+                boolean builder=lead.bridge.busy() && player.level()==bot.level() && bot.distanceToSqr(player)<12;
+                for(var m:members)if(m!=this && m.bot.level()==bot.level() && bot.distanceToSqr(m.bot)<5) {
+                    crowd++;
+                    if(m.slot<slot)rank++;
+                    if(m.w.bridge.busy())builder=true;
+                }
+                // Keep the first few fighters at the front. Reserve a different
+                // place for everyone backing out through the same opening.
+                if(!builder && (crowd<3 || rank<2))return false;
+                waitingSpot=findSpace();
+                if(waitingSpot==null)return false;
+                spaceUntil=t+55;w.nav.reset();
+            }
+            if(waitingSpot.equals(bot.blockPosition()) || !Terrain.stand(bot.level(),waitingSpot)){
+                waitingSpot=null;spaceAt=t+14;return false;
+            }
+            w.begin();bot.crossing();
+            w.action="Making room in the Nether";
+            if(!w.nav.go(waitingSpot,.32))waitingSpot=null;
+            return true;
+        }
+
         void work() {
+            if(transit() || makeSpace())return;
             Job job=job();
             var site=prioritySite(this);
             if(site!=null) {yieldToBuilder(site);return;}
@@ -560,15 +694,12 @@ final class Crew implements AutoCloseable {
             if(portal!=null && bot.level()!=player.level()){
                 w.begin();
                 if(w.escapeHazard())return;
-                if(bot.tickCount<depart) {w.action="Waiting for portal";return;}
-                w.action="Following through portal";
-                if(bot.blockPosition().distSqr(portal)<55*55) {
-                    Vec3 d=Vec3.atBottomCenterOf(portal).subtract(bot.position());
-                    if(d.horizontalDistance()<1.6 && Math.abs(d.y)<2 &&
-                       Terrain.clear(bot,Vec3.atBottomCenterOf(portal).add(0,1,0))) {
-                        if(d.horizontalDistance()>0.16)bot.steer(d,0.6,false,d.y>0.4);
-                    } else if(!w.recovery.check(null,false) && !w.travel(portal,0.25,false))w.nav.reset();
-                }
+                w.action="Following through End portal";
+                Vec3 d=Vec3.atBottomCenterOf(portal).subtract(bot.position());
+                if(d.horizontalDistance()<1.6 && Math.abs(d.y)<2 &&
+                   Terrain.clear(bot,Vec3.atBottomCenterOf(portal).add(0,1,0))) {
+                    if(d.horizontalDistance()>0.16)bot.steer(d,0.6,false,d.y>0.4);
+                } else if(!w.recovery.check(null,false) && !w.travel(portal,0.25,false))w.nav.reset();
                 return;
             }
             if(job==Job.SPEEDRUNNER) {
@@ -723,7 +854,7 @@ final class Crew implements AutoCloseable {
         }
         void follow(String text) {
             w.action=text;
-            if(!w.nav.go(player.blockPosition(),2.4)) {
+            if(!w.travel(player.blockPosition(),2.4,false)) {
                 if(session.runner!=null && job()==Job.MINER && Math.abs(bot.getY()-player.getY())>2)w.excavate(player.blockPosition());
                 w.nav.reset();
             }
