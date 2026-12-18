@@ -1,11 +1,11 @@
-# AstraPlay 1.6.0
+# AstraPlay 1.6.1
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.6.0.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.6.1.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -182,7 +182,11 @@ Try a castle in a flat area of a private Survival world.
 
 The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
 
-**Local** understands castles, towers, walls and simple house shells without an account. For a free-form request, start the group with **GPT-6.3 Astra** selected, then use **J → Goal**. Try `/astra goal work together on a wooden L shaped wall then guard me`. Astra can plan up to six supported actions and design custom layouts. Free-form requests in this mode send your words through the host’s signed-in Codex CLI and count toward the group's request limit. Keep private details out of prompts.
+Try `/astra goal build me a huge stone castle` for a 41 × 41 castle. Leave 43 × 43 flat blocks clear. It takes 472 blocks, so eight stacks of stone bricks cover the full build. To choose your own width, try `/astra goal build a 25x25 castle`.
+
+**Local** understands castles, towers, walls, platforms and simple house shells without an account. Join supported actions with `then`. For example, `/astra goal build a 22x20 stone platform then guard me` uses 440 blocks and puts the leader on guard duty when the team finishes.
+
+**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builders need solid support, enough supplies and a way to reach each placement. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
 
 ### How the team builds
 
@@ -191,7 +195,9 @@ The default castle takes **165 blocks**. It has four towers, steps, a courtyard 
 - Supply ordinary planks or stone blocks in a shared pack, or give each builder supplies in separate mode. Without a material preference they use available planks or stone, then try to gather logs and craft planks. Say `build a stone tower` to limit them to stone materials. They need exposed rock or a supply of blocks, and wood for tools if they have no pick. Distant resources, obstructed routes and inaccessible high blocks can stop work.
 - Use **J → Pause** to hold work in place. Save and Quit preserves the current blueprint. The team checks placed blocks when it resumes. Later steps in an AI plan and pending prompts end on reload. The project stops after two minutes of play without a placement.
 - Use `/astra goal` or **J → Goal** to open chat with the command filled in. Press Tab for examples. In Astra groups, familiar movement, gathering and combat shortcuts still run locally. Free-form text and building requests go to the planner. Use `/astra goal ai` followed by text to explicitly request planning. If the service is unavailable, recognized building requests can still use the local pattern.
-- Each plan uses one request, with up to 240 characters of input. The planner can combine existing actions and design a structure from up to 24 filled boxes. A custom layout fits in 15 × 15 blocks, up to five blocks high and 420 blocks total. Each column needs continuous support from the ground. High sections need reachable steps. The mod checks the plan before using it. It cannot run scripts or arbitrary Minecraft commands. See **J → Activity → Astra plans** for decisions. Minecraft may keep commands in its history.
+- An AI plan uses one request. Enter up to 240 characters. The planner can combine supported actions and use filled boxes for custom designs. There is no separate cap on action count, box count or block count. The mod validates the entire reply before starting and accepts up to 128 KiB of plan data. Use `/astra goal status` to see how many actions remain.
+- Give tall builds stairs. Each column must have continuous support from the ground up. Allow at least six clear blocks overhead, or the building height plus one if greater. Preset widths run from 5 through 64. Platforms can be rectangular, with either side from 1 through 64. Separate build actions use separate plots.
+- The team checks large plots over multiple game ticks and saves active builds one column at a time. Keep the site loaded. A blocked path or missing material can still interrupt a plan. See **J → Activity → Astra plans** for decisions. Minecraft may keep commands in its history.
 
 ### What you can ask for
 

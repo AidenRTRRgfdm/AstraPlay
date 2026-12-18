@@ -1,5 +1,12 @@
 # AstraPlay releases
 
+## 1.6.1 · Minecraft Java 1.21.11
+
+- Run plans longer than six actions and build past 420 blocks. Try `/astra goal build me a huge stone castle` or `/astra goal build a 22x20 stone platform then guard me`.
+- Chain familiar goals with `then` in Local. Check the current goal and remaining steps with `/astra goal status`. Clear the whole order with `/astra goal clear`.
+- A team can use one site up to 64 × 64 blocks and 32 layers. Builders survey large plots over multiple ticks and divide each layer into sections. They still need reachable steps, supplies and a clear plot.
+- Active builds use compact column saves. Worlds with existing 1.6.0 builds can resume them.
+
 ## 1.6.0 · Minecraft Java 1.21.11
 
 - Type `/astra goal build me a castle` to start a shared build. The team finds a clear site, gathers supplies and reserves individual placements. The current build survives Save and Quit.
