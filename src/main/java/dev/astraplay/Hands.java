@@ -97,7 +97,8 @@ final class Hands {
         return choice!=null && mine(choice);
     }
 
-    boolean mine(BlockPos p) {
+    boolean mine(BlockPos p) {return mine(p,false);}
+    boolean mine(BlockPos p,boolean wantCobble) {
         var w=bot.level();
         if (!w.isLoaded(p) || bot.isUsingItem()) return false;
         var s=w.getBlockState(p);
@@ -107,7 +108,7 @@ final class Hands {
         }
         BlockHitResult hit=Terrain.see(bot,p);
         if(hit==null)return false;
-        if(!bag.tool(s)){stop();return false;}
+        if(!bag.tool(s,wantCobble)){stop();return false;}
         if(s.requiresCorrectToolForDrops() && !bot.hasCorrectToolForDrops(s))return false;
         if(!p.equals(digging)) {
             stop(); digging=p.immutable();

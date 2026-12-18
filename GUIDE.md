@@ -1,11 +1,11 @@
-# AstraPlay 1.4.9
+# AstraPlay 1.5.0
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.9.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.0.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -91,7 +91,9 @@ With **Bots only** or **Bots + me**, each item stays in one real slot. The link 
 
 ### When a bot fills its pack
 
-It combines partial stacks first. With links on, a stack can split across several bots’ spare slots. If it still needs room for a useful item, it can drop ordinary seeds, rotten flesh or surplus common building blocks at its feet. It waits for the new item to be available for pickup before dropping anything. It keeps a building reserve and leaves custom items, equipment and valuables alone. Bots ignore discarded stacks so you can pick them up. This cleanup never drops items from your own character. If nothing can safely move, the new item may stay on the ground.
+Runners try to keep two slots free. They combine partial stacks first, then drop clutter such as leaves or seeds and surplus building blocks at their feet. In **One inventory** the whole group shares those two slots. Bots ignore discarded stacks so you can pick them up. Check **J → Activity** to see what they dropped.
+
+Needed obsidian, blaze rods, blaze powder, ender pearls and Eyes of Ender get priority as soon as they’re within pickup range. A full pack can give up duplicate supplies such as extra logs. As a last resort, a pearl or eye can replace a spare stack of blaze rods or powder if at least 32 of that item remain. Bots keep building supplies in reserve and leave named items, equipment and your own inventory alone. If nothing can safely move, the drop stays on the ground.
 
 ## Large groups
 
@@ -107,7 +109,9 @@ Choose **All Auto** to send everyone after the same goal. Open **J → Activity 
 
 Miners check below the block for lava and fire, including across air gaps. They can still harvest obsidian on a solid shelf over lava. Portal builders wait if a dropped item is in the way of a lava pour. Items can still burn if they bounce off a ledge or get swept into lava.
 
-When gathering flint, bots avoid Silk Touch and prefer the highest available Fortune level. Without a suitable tool they can dig gravel by hand. For iron, coal and diamonds they prioritize Fortune on a pickaxe that can harvest the ore.
+For ordinary digging, an Efficiency V iron pick can beat a plain diamond pick. Bots still need a diamond or netherite pick for obsidian. For raw drops they prefer a suitable pick without Silk Touch and favor Fortune. For flint they can dig gravel by hand.
+
+Bots can smelt iron ore blocks collected with Silk Touch, including deepslate iron ore. They can craft a backup pick without Silk Touch for cobblestone. With a suitable pick they can place and mine stored stone, coal ore or diamond ore to get the drops they need.
 
 Nearby teammates look for a real crafting table before building one. One bot builds while the others wait. A separate group, a distant mine or a blocked path can require another table. Existing tables stay in the world. **Separate** packs still allow handoffs. Choose **Link packs → Bots only** for shared materials without the trip back.
 
@@ -130,16 +134,20 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 * **Local** uses Java behavior rules, pathfinding and Minecraft's server ticks. Start with two or three helpers if you get lag. Try 12 chunks of render distance, 6 simulation distance and a 60 FPS cap. More groups and generated terrain cost more CPU and memory.
 * **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. It omits chat, player names, world seed and exact coordinates. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
 * Auto workers hand over supplies, use different targets and guard the portal builder. Once the frame lights and the leader heads in, helpers use the whole doorway together. They walk to it and wait for the normal portal timer. Distance and terrain can stagger arrivals. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A worker that stalls for about five seconds tries a new approach. Longer stalls can change the target. Slow block breaks and active smelting count as progress.
-* A runner with water and enough building blocks checks for a sufficiently large exposed lava pool with a dry bank. It can cast ten obsidian with one bucket, recover the water, light the frame and enter. When that route is unsuitable it can mine obsidian with a diamond pickaxe. Speedrun is an experimental modded route with loaded-block searches and stronghold guidance. Terrain, combat and resource shortages can still defeat it.
-* In the Nether, teammates back out of crowded corners toward separate patches of safe ground. Runners can walk around fences, clear a short passage inside a fortress or sneak along an edge to place blocks across a gap of up to 12 blocks. Bridging needs an open path, a solid landing and enough spare blocks. A fortress wall built or repaired by a player can look like natural fortress blocks to a bot.
-* For short, straight water crossings, bots look for a safe opposite bank and an empty boat. They can also launch a regular boat from their pack. They leave it in the water when they get out. Keep boats you want left alone named or leashed.
+* With 10 obsidian and flint and steel in **One inventory**, one builder gets priority to build the frame before anyone searches for lava. Otherwise runners can cast a frame at a large lava pool with water, support blocks and a dry bank, or mine obsidian with a diamond pick.
+* In the Nether, runners can dig stairs toward a fortress or spawner below them before chasing distant blazes. They can get around fences and bridge gaps of up to 12 blocks with enough supplies and a safe landing. They may mine player-built fortress walls. Once they have 13 Eyes of Ender, they head back to the portal.
+* Bots swim up for air, look for a bank they can climb and resume their task on land. For short, straight crossings they can use a nearby empty boat or launch a regular boat from their pack. They leave it in the water when they get out. Keep boats you want left alone named or leashed.
 * Bots can open wooden doors and fence gates in their path. At iron doors they check for a reachable button or lever attached to the door or a neighbouring block. Complex redstone puzzles can still block a route.
 * In Manhunt, the lead hunter can race toward the dragon while the others pursue you. Each fallen hunter returns to its original camp after about five seconds if spawn space is safe. **Knockout** leaves the runner at one heart on a lethal hunter hit. Other damage can still kill you. **Survival death** uses normal death rules.
 * Combat uses original rules for reading equipment, spacing, shields and timing, tuned using aggregate fight statistics. It keeps local statistics in `config/astraplay/combat-learning.json`.
 
 ## Late game
 
-Runners can pack their own workbench for a long dig and use spare stone picks to conserve iron. On the stronghold route they can craft a bow and arrows from materials they have. In the End they can bridge across gaps, dig through overhangs, dodge dragon breath, aim through gaps in crystal cages and move toward the dragon when it lands. Bring food, armor and arrows to improve their chances. None of this equipment is spawned for a survival run. The End fight has been tested separately with supplies. A win from a fresh world is still experimental.
+Runners can pack their workbench, use spare stone picks to conserve iron and craft a bow and arrows on the stronghold route. Bring food, armor, arrows and spare building blocks.
+
+Bots get temporary protection from shoving during crowded crossings. This applies only to bots. They sneak off the End platform along one shared bridge and use blocks from their packs. If **J → Activity** shows **Need blocks for End bridge**, add cobblestone or Nether bricks through **J → Inventory**.
+
+On the island, bots dodge dragon breath and aim through gaps in crystal cages. They spread out while waiting for the dragon to perch. With no clear shot and safe ground, up to four miners can gather End stone toward a reserve of 24 blocks, with a limit of eight per miner. The End fight has been tested separately with supplies. A win from a fresh world is still experimental.
 
 ## Playing with friends
 

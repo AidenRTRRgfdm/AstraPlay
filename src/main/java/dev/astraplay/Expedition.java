@@ -81,12 +81,17 @@ final class Expedition {
     boolean relaying() {
         return a.tickCount<relayUntil && (portal!=null || build!=null || casting());
     }
+    boolean buildingFrame(){return build!=null && !build.stalled || casting() || portal!=null;}
+    boolean frameReady(){
+        return a.level().dimension()==Level.OVERWORLD && !inFinalApproach() &&
+            (buildingFrame() || bag.count(Items.OBSIDIAN)>=10 && bag.has(Items.FLINT_AND_STEEL));
+    }
     boolean needsScaffold(){return cast!=null && cast.needsBlocks() || build!=null && build.needsBlocks();}
     boolean casting(){return cast!=null && !cast.stalled && !cast.lit;}
     private int cool,scanAfter,obsidianCheck,searchAt,enterTime,seekAttempts,castTime,locateRetry,gearTime;
     private boolean searchPortal=true,returned;
     boolean finished;
-    private static final int EYES=13;
+    static final int EYES=13;
 
     Expedition(Runner runner) {
         r=runner;w=r.w;a=w.bot;bag=r.bag;
@@ -297,7 +302,10 @@ final class Expedition {
             }
             return;
         }
-        if(searchPortal || a.tickCount>=scanAfter && build==null && w.hands.digging==null) {
+        // Finish the initial search for a nearby lit gate, but never interrupt
+        // construction or resume a lava search with a complete frame in hand.
+        int stock=bag.count(Items.OBSIDIAN);
+        if(build==null && (searchPortal || stock<10 && a.tickCount>=scanAfter && w.hands.digging==null)) {
             portal=nearby.seek(Find.PORTAL,44,26);
             if(nearby.done) {nearby.clear();searchPortal=false;scanAfter=a.tickCount+500;}
             if(portal!=null || searchPortal) {w.action="Checking for a portal";return;}
@@ -308,12 +316,18 @@ final class Expedition {
             else if(build.stalled) {build=null;searchPortal=true;w.explore();}
             return;
         }
-        if(bag.count(Items.OBSIDIAN)>=10) {
-            if(bag.count(s->s.is(Items.DIRT)||s.is(Items.COBBLESTONE)||s.is(Items.COBBLED_DEEPSLATE))<4) {
-                w.gather(Find.STONE);return;
+        if(stock>=10) {
+            // PortalBuilder checks the actual corners. Existing ground and
+            // other safe solid blocks count too, including Silk Touch stone.
+            if(fluid!=null || crust!=null || w.miningObsidian()!=null){
+                water=fluid=crust=null;seekAttempts=0;springs.clear();w.reset();
+            }
+            if(w.survey.team!=null && w.survey.team.sharesBuilder(w)){
+                w.action="Guarding portal supplies";return;
             }
             build=PortalBuilder.plan(w);
             if(build==null) {w.action="Finding a portal site";w.explore();cool=a.tickCount+5;}
+            else {w.reset();w.recovery.clear();w.action="Building Nether portal";}
             return;
         }
         // A water pickup can immediately unlock the bucket route, even below sea
@@ -356,7 +370,7 @@ final class Expedition {
         if(!bag.has(Items.DIAMOND_PICKAXE)) {
             if (!r.sticks(2))return;
             if(bag.count(Items.DIAMOND)<3) {
-                if(!r.packBench())return;
+                if(!r.prepareDiamondPick() || !r.packBench())return;
                 w.gather(Find.DIAMOND);return;
             }
             if(!r.bench())return;
@@ -453,7 +467,7 @@ final class Expedition {
     }
 
     private void obsidian() {
-        if(w.collect(s->s.is(Items.OBSIDIAN),6))return;
+        if(w.collect(s->s.is(Items.OBSIDIAN),12))return;
         if(crust!=null) {
             if(a.tickCount-castTime<=34) {w.action="Cooling lava";return;}
             if(fillBucket(crust,false) || a.tickCount-castTime>140) {
@@ -478,12 +492,12 @@ final class Expedition {
             if(a.getY()<=-52 || !w.excavate(a.blockPosition().offset(-12,-18,10)))w.explore();
             return;
         }
-        if(++seekAttempts>2000) {abandonPool();return;}
+        if(++seekAttempts>400) {abandonPool();return;}
         if(bag.has(Items.BUCKET)) {
             if(fillBucket(fluid,true))abandonPool();
             return;
         }
-        w.action="Preparing obsidian";
+        w.action="Preparing obsidian • "+bag.count(Items.OBSIDIAN)+"/10";
         if(!Find.LAVA.check.test(a.level().getBlockState(fluid))) {abandonPool();return;}
         BlockPos bank=null;double best=Double.MAX_VALUE;
         for(Direction dir:Direction.Plane.HORIZONTAL) {
@@ -555,16 +569,25 @@ final class Expedition {
         return false;
     }
 
-    private boolean hunt(EntityType<?> type,String label) {
-        Mob target=r.mob(32,m->m.getType()==type);
+    private int avoidTarget=-1,avoidUntil;
+    private boolean hunt(EntityType<?> type,String label,int radius) {
+        Mob target=r.mob(radius,m->m.getType()==type && a.distanceToSqr(m)<=radius*radius &&
+                (m.getId()!=avoidTarget || a.tickCount>=avoidUntil));
         if(target==null)return false;
+        if(w.combat.focusId==target.getId() && a.tickCount-w.combat.contact>100){
+            avoidTarget=target.getId();avoidUntil=a.tickCount+200;
+            w.combat.release();w.combat.focusId=-1;w.nav.reset();return false;
+        }
         w.combat.fight(target);w.action="Hunting "+label;
         return true;
     }
 
     private void nether() {
-        if(w.collect(s->s.is(Items.BLAZE_ROD)||s.is(Items.ENDER_PEARL),12) || craftEyes())return;
-        if(bag.count(Items.ENDER_EYE)>=EYES) {
+        // Craft first. Dozens of extra drops must not keep the whole team
+        // in the fortress once the shared pack has enough for the return.
+        if(craftEyes())return;
+        int eyes=bag.count(Items.ENDER_EYE);
+        if(eyes>=EYES) {
             r.mark(12,"Eyes of Ender");
             if(portal==null && a.level().isLoaded(netherHome)) {
                 portal=nearby.seek(Find.PORTAL,40,22);
@@ -574,17 +597,34 @@ final class Expedition {
             else {w.action="Returning to the portal";w.travel(netherHome,1.5,true);}
             return;
         }
-        int powder=bag.count(Items.BLAZE_POWDER)+bag.count(Items.ENDER_EYE);
-        int pearls=bag.count(Items.ENDER_PEARL)+bag.count(Items.ENDER_EYE);
-        if(powder<EYES && hunt(EntityType.BLAZE,"blazes")){spawnerSince=a.tickCount;return;}
-        if(pearls<EYES && hunt(EntityType.ENDERMAN,"Endermen"))return;
-        if(powder>=EYES) {r.mark(11,"Blaze powder");w.action="Looking for Endermen";w.explore();return;}
+        int powder=bag.count(Items.BLAZE_POWDER)+eyes;
+        int pearls=bag.count(Items.ENDER_PEARL)+eyes;
+        if(w.collect(s->s.is(Items.ENDER_EYE) || pearls<EYES && s.is(Items.ENDER_PEARL) ||
+                powder<EYES && (s.is(Items.BLAZE_ROD) || s.is(Items.BLAZE_POWDER)),12))return;
+        if(powder>=EYES) {
+            r.mark(11,"Blaze powder");
+            if(pearls<EYES && hunt(EntityType.ENDERMAN,"Endermen",32))return;
+            w.action="Looking for Endermen";w.explore();return;
+        }
+        // Nearby fights are real opportunities. A blaze across the valley
+        // shouldn't prevent even the first survey of the fortress below us.
+        if(hunt(EntityType.BLAZE,"blazes",7)){spawnerSince=a.tickCount;return;}
+        if(pearls<EYES && hunt(EntityType.ENDERMAN,"Endermen",6))return;
         if(spawner!=null && (!a.level().isLoaded(spawner)||!a.level().getBlockState(spawner).is(Blocks.SPAWNER)))spawner=null;
         if(spawner==null && a.tickCount>=searchAt) {
             spawner=nearby.seek(Find.SPAWNER,58,34);
             if(spawner!=null)spawnerSince=a.tickCount;
             if(nearby.done) {nearby.clear();searchAt=a.tickCount+90;}
         }
+        if(fort!=null && (!a.level().isLoaded(fort) || !Find.FORTRESS.check.test(a.level().getBlockState(fort))))fort=null;
+        if(fort==null && a.tickCount>=scanAfter) {
+            fort=farther.seek(Find.FORTRESS,70,44);
+            if(farther.done) {farther.clear();scanAfter=a.tickCount+125;}
+        }
+        var here=a.blockPosition();
+        if(spawner!=null && spawner.getY()<=here.getY()-3 && w.stairs.tick(w,spawner))return;
+        if(fort!=null && fort.getY()<=here.getY()-3 && (spawner==null || spawner.distSqr(here)>144) &&
+                w.stairs.tick(w,fort))return;
         if(spawner!=null) {
             if(a.tickCount-spawnerSince>1100){
                 nearby.skip(spawner);spawner=null;searchAt=a.tickCount+330;
@@ -592,16 +632,15 @@ final class Expedition {
             }
             var hit=Terrain.ray(a,Vec3.atCenterOf(spawner));
             boolean blocked=hit.getType()==HitResult.Type.BLOCK && !spawner.equals(hit.getBlockPos());
+            if(blocked && spawner.getY()>here.getY()-3 && w.stairs.tick(w,spawner))return;
             if(spawner.distSqr(a.blockPosition())>64 || blocked){
                 w.action="Approaching blaze spawner";
                 if(!w.travel(spawner,blocked?1.25:5,true)){nearby.skip(spawner);spawner=null;w.nav.reset();}
             } else {w.action="Waiting for blazes";Drive.look(a,Vec3.atCenterOf(spawner));}
             return;
         }
-        if(fort==null && a.tickCount>=scanAfter) {
-            fort=farther.seek(Find.FORTRESS,70,44);
-            if(farther.done) {farther.clear();scanAfter=a.tickCount+125;}
-        }
+        if((fort==null || fort.getY()>=here.getY()-2) && hunt(EntityType.BLAZE,"blazes",24))return;
+        if(pearls<EYES && fort==null && hunt(EntityType.ENDERMAN,"Endermen",16))return;
         w.action="Searching for a fortress";
         if(fort==null || fort.distSqr(a.blockPosition())<20 || !w.travel(fort,2.4,true)) {fort=null;w.explore();}
     }
@@ -653,7 +692,7 @@ final class Expedition {
         }
         if(closest!=null) {
             if(!bag.has(Items.ENDER_EYE)) {
-                if(!w.collect(s->s.is(Items.ENDER_EYE)||s.is(Items.ENDER_PEARL),14) && !hunt(EntityType.ENDERMAN,"Endermen"))
+                if(!w.collect(s->s.is(Items.ENDER_EYE)||s.is(Items.ENDER_PEARL),14) && !hunt(EntityType.ENDERMAN,"Endermen",32))
                     w.action="Waiting for another Eye of Ender";
             } else w.travel(closest,1.4,true);
         }

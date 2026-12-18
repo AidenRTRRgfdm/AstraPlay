@@ -424,13 +424,14 @@ final class Manhunt implements AutoCloseable {
             var target=h.target.player;
             // Rotate the starting slot so a large pack shares the pathfinding
             // budget. Retain brief movement input between decisions.
-            if(count>16 && j>0 && !h.w.boat.riding() && !h.actor.isUsingItem() && h.w.hands.digging==null &&
+            boolean landing=h.w.endLanding.active() || EndLanding.arriving(h.actor);
+            if(!landing && count>16 && j>0 && !h.w.boat.riding() && !h.actor.isUsingItem() && h.w.hands.digging==null &&
                 !h.actor.isInLava() && !h.actor.isInWater() &&
                 (j>6 && System.nanoTime()>deadline || (i+elapsed)%Math.min(4,1+count/24)!=0)){
                 if(elapsed-h.lastAction>4)h.actor.idle();
                 continue;
             }
-            if(j>0 && !h.w.boat.riding() && (h.actor.level()!=target.level() || h.actor.distanceToSqr(target)>7*7) &&
+            if(!landing && j>0 && !h.actor.isInWater() && !h.w.boat.riding() && (h.actor.level()!=target.level() || h.actor.distanceToSqr(target)>7*7) &&
                  h.w.hands.digging==null && !h.actor.isUsingItem()) {
                 if(count<=16 && (elapsed+i)%2==0 && h.actor.distanceToSqr(target)>16*16)continue;
                 if(j>1 && System.nanoTime()>deadline)continue;
@@ -504,6 +505,7 @@ final class Manhunt implements AutoCloseable {
                 return;
             }
             w.begin();
+            if(w.endLanding.tick(w) || w.swimToward(here?player.blockPosition():gate))return;
             if(actor.isInLava()){Drive.jump(actor,true);w.explore();return;}
             if(distance>6 && (w.bag.eat() || w.gear.nearby()))return;
             if(distance>6 && w.recovery.check(null,true))return;

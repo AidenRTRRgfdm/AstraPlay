@@ -32,6 +32,7 @@ public final class FullInventory {
     }
 
     private final Set<Avatar> members=new LinkedHashSet<>();
+    final PackSpace.Schedule cleanup=new PackSpace.Schedule();
     private NonNullList<ItemStack> items=empty();
     private EnumMap<EquipmentSlot,ItemStack> worn=new EnumMap<>(EquipmentSlot.class);
     private int itemTick=Integer.MIN_VALUE,gearTick=Integer.MIN_VALUE;

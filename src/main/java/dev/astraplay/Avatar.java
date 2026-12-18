@@ -52,8 +52,23 @@ final class Avatar extends ServerPlayer {
     boolean helper;
     // Only the few steps through a crowded portal need a no-shove window.
     private int crossingUntil=-1;
+    private boolean endQueue;
     void crossing(){crossingUntil=tickCount+6;}
-    @Override public boolean isPushable(){return tickCount>crossingUntil && super.isPushable();}
+    void leavingPlatform(){endQueue=true;crossing();}
+    private void checkExit(){
+        if(!endQueue || tickCount<crossingUntil-1)return;
+        // Followers can catch the builder on the last tile. Restore collision
+        // only after the local crowd actually thins, even on a narrow shore.
+        if(level().dimension()!=Level.END ||
+                level().getEntitiesOfClass(Avatar.class,getBoundingBox().inflate(1.2,.4,1.2),
+                        other->other!=this && other.isAlive()).size()<6)endQueue=false;
+        else crossing();
+    }
+    // Arrival can precede the first AI tick. Exclude both directions of
+    // collision, including the server cramming pass, before it runs.
+    private boolean inTransit(){return tickCount<=crossingUntil || EndLanding.arriving(this);}
+    @Override public boolean isPushable(){return !inTransit() && super.isPushable();}
+    @Override protected void pushEntities(){if(!inTransit())super.pushEntities();}
     private static final TicketType LOCAL = new TicketType(48L, TicketType.FLAG_LOADING |
             TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE | TicketType.FLAG_CAN_EXPIRE_IF_UNLOADED);
     static void loadCamp(ServerLevel world,net.minecraft.core.BlockPos camp) {
@@ -191,6 +206,7 @@ final class Avatar extends ServerPlayer {
 
     @Override public boolean isClientAuthoritative() { return false; }
     @Override public void tick() {
+        checkExit();
         if (knockback != null) {
             setDeltaMovement(knockback);
             knockback = null;

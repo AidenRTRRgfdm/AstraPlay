@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.9.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.0.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -36,6 +36,13 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 | Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** asks before stopping all teams. |
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
+
+## What runs automatically in 1.5.0
+
+- Bots swim up for air and look for a bank they can climb. Check **J → Activity** to see where they’re headed.
+- Miners weigh digging speed against the drops they need. They can smelt Silk Touch iron ore and craft a spare pick for cobblestone. Runners try to keep two pack slots free for drops such as obsidian, blaze rods and ender pearls.
+- With **One inventory**, one builder can use 10 obsidian and flint and steel to start the portal. In the Nether, runners can dig stairs down into a fortress. At 13 Eyes of Ender they head back to the portal.
+- Bots share a bridge off the End platform. Pack spare blocks such as cobblestone or Nether bricks before they enter. See the [speedrun guide](GUIDE.md#one-team-one-speedrun) for details.
 
 ## Call your bots over
 

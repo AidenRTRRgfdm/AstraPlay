@@ -42,6 +42,15 @@ final class Crew implements AutoCloseable {
     // A dropped log can attract dozens of nearby runners. Only one should
     // chase it. Natural pickups and a successor's recovery of drops still work.
     private final java.util.Map<Integer,Worker> pickups=new java.util.HashMap<>();
+    boolean endMiner(Worker w){
+        if(w==lead)return true;
+        int n=0;
+        for(var m:members)if(m.bot.level()==w.bot.level() && m.job()==Job.SPEEDRUNNER){
+            if(m.w==w)return true;
+            if(++n>=3)break;
+        }
+        return false;
+    }
     boolean canBuildHere(Worker w){
         if(lead!=w && lead.bridge.busy() && lead.bot.level()==w.bot.level() && lead.bot.distanceToSqr(w.bot)<100)return false;
         for(var m:members)if(m.w!=w && m.w.bridge.busy() && m.bot.level()==w.bot.level() &&
@@ -56,6 +65,12 @@ final class Crew implements AutoCloseable {
     private int total;
     private final List<PortalSite> sites=new ArrayList<>();
     private PortalSite currentSite;
+    // A shared pack has one set of frame materials. Give the lead first use
+    // and keep helpers from mining back a partly built frame.
+    boolean sharesBuilder(Worker w){
+        return w!=lead && session.runner!=null && w.bot.level()==player.level() &&
+            player instanceof Avatar a && a.shared!=null && w.bot instanceof Avatar helper && helper.shared==a.shared;
+    }
     private PortalSite prioritySite(Member m) {
         // The primary runner has priority. Other speedrunners may build at a
         // different site, but must not try to work on the same frame.
@@ -404,7 +419,7 @@ final class Crew implements AutoCloseable {
         for(int k=0;k<n;k++) {
             Member m=members.get((player.tickCount/2+k)%n);
             try {
-                boolean action=m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
+                boolean action=m.w.endLanding.active() || EndLanding.arriving(m.bot) || m.bot.isInWater() || m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
                     m.bot.blockPosition().distSqr(m.portal)<9) || m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
                     currentSite!=null && currentSite.level()==m.bot.level() && currentSite.near(m.bot.position(),.15);
                 if(k>0 && !action && ((m.bot.tickCount+m.slot)%2!=0 || System.nanoTime()>end)) {
@@ -452,7 +467,7 @@ final class Crew implements AutoCloseable {
             Bag pack=lead.bag;
             int logs=pack.count(ItemTags.LOGS_THAT_BURN);
             int rocks=pack.count(ItemTags.STONE_TOOL_MATERIALS);
-            int iron=pack.count(Items.RAW_IRON)+pack.count(Items.IRON_INGOT);
+            int iron=OreSupply.ironStock(pack);
             int scale=Math.min(6,1+size()/12);
             needWood=(stage<3 || player.getY()>32) && logs<(stage<5?10:4);
             needStone=rocks<(stage<7?20:28);
@@ -512,7 +527,7 @@ final class Crew implements AutoCloseable {
 
     private static boolean routeItem(ItemStack stack){
         return stack.is(Items.BLAZE_ROD) || stack.is(Items.BLAZE_POWDER) || stack.is(Items.ENDER_PEARL) ||
-                stack.is(Items.ENDER_EYE) || stack.is(Items.OBSIDIAN) || stack.is(Items.DIAMOND);
+                stack.is(Items.ENDER_EYE) || stack.is(Items.OBSIDIAN) || stack.is(Items.DIAMOND) || OreSupply.diamondOre(stack);
     }
     private final class Member {
         final int slot;
@@ -615,6 +630,7 @@ final class Crew implements AutoCloseable {
         Avatar escort;
         int huntUntil,aidAt;
         Job job() {
+            if(role==Job.AUTO && bot.level().dimension()==Level.END && session.runner!=null)return Job.SPEEDRUNNER;
             return role!=Job.AUTO?role:task==null?Job.GUARD:task.job;
         }
         String assignment(){
@@ -818,6 +834,16 @@ final class Crew implements AutoCloseable {
         void work() {
             if(transit() || makeSpace())return;
             Job job=job();
+            if(job==Job.SPEEDRUNNER && sharesBuilder(w) && bot.level().dimension()==Level.OVERWORLD &&
+                    session.runner.trip.buildingFrame() && currentSite!=null){
+                if(currentSite.near(bot.position(),4)){yieldToBuilder(currentSite);return;}
+                if(assigned!=null)clearPost();
+                w.begin();
+                if(w.escapeHazard() || r.defend(6) || bag.eat())return;
+                w.hands.stop();w.action="Regrouping at portal";
+                w.nav.go(currentSite.face(),5);
+                return;
+            }
             var site=prioritySite(this);
             if(site!=null) {yieldToBuilder(site);return;}
             if(assigned!=null){clearPost();w.reset();}
@@ -867,8 +893,8 @@ final class Crew implements AutoCloseable {
             if(w.gear.nearby())return;
             if(distance>26*26) {follow("Regrouping");return;}
             Predicate<ItemStack> supplies=stack->session.runner!=null && routeItem(stack) ||
-                    stack.is(ItemTags.LOGS_THAT_BURN) || stack.is(Items.RAW_IRON)
-                    || stack.is(Items.IRON_INGOT) || stack.is(ItemTags.COALS) || stack.is(Items.FLINT) ||
+                    stack.is(ItemTags.LOGS_THAT_BURN) || OreSupply.iron(stack)
+                    || stack.is(Items.IRON_INGOT) || stack.is(ItemTags.COALS) || OreSupply.coalOre(stack) || stack.is(Items.FLINT) ||
                     stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER) || Bag.edible(stack);
             boolean linked=session.supplies.includes(player) && session.supplies.includes(bot);
             boolean ready=false;
@@ -878,8 +904,8 @@ final class Crew implements AutoCloseable {
                         && !bag.has(Items.IRON_PICKAXE) && !bag.has(Items.DIAMOND_PICKAXE);
                 boolean blocks=needStone && !startingMiner && bag.count(ItemTags.STONE_TOOL_MATERIALS)>=(job==Job.MINER?6:1);
                 if(blocks)supplies=supplies.or(stack->stack.is(ItemTags.STONE_TOOL_MATERIALS));
-                ready=blocks || session.runner!=null && bag.count(Crew::routeItem)>0 || bag.has(Items.RAW_IRON) || bag.has(Items.IRON_INGOT) || bag.has(Items.FLINT) ||
-                        bag.has(ItemTags.COALS) || bag.count(Bag::edible)>=(job==Job.FOOD?2:1) || bag.has(Items.ARROW) ||
+                ready=blocks || session.runner!=null && bag.count(Crew::routeItem)>0 || bag.count(OreSupply::iron)>0 || bag.has(Items.IRON_INGOT) || bag.has(Items.FLINT) ||
+                        bag.has(ItemTags.COALS) || bag.count(OreSupply::coalOre)>0 || bag.count(Bag::edible)>=(job==Job.FOOD?2:1) || bag.has(Items.ARROW) ||
                         bag.has(Items.STRING) || bag.has(Items.FEATHER) ||
                         !startingMiner && bag.count(ItemTags.LOGS_THAT_BURN)>=(job==Job.WOOD?2:1);
                 if(!ready)delivering=false;
@@ -915,7 +941,7 @@ final class Crew implements AutoCloseable {
                 if(session.runner!=null)r.useStation(session.runner.station());
                 if(!r.starter(true))return;
                 if(task!=null){w.gather(task.find);return;}
-                int count=lead.bag.count(Items.RAW_IRON)+lead.bag.count(Items.IRON_INGOT);
+                int count=OreSupply.ironStock(lead.bag);
                 if(count<7 && (session.runner==null || session.runner.best<5) || session.runner!=null && session.runner.best==7 && count<session.runner.ironForArmor()) {w.gather(Survey.Find.IRON);return;}
                 if(session.runner!=null && session.runner.best>=7 && session.runner.best<10) {
                     if(player.getArmorValue()<15 && count<8 && lead.gear.mode!=Gear.Mode.MANUAL){w.gather(Survey.Find.IRON);return;}
@@ -929,7 +955,7 @@ final class Crew implements AutoCloseable {
             if(job==Job.GUARD && role==Job.AUTO && session.runner!=null) {
                 if(w.collect(stack->SupplyLink.supply(stack) &&
                         (routeItem(stack) || needWood && stack.is(ItemTags.LOGS_THAT_BURN) || needStone && stack.is(ItemTags.STONE_TOOL_MATERIALS)
-                        || needCoal && stack.is(ItemTags.COALS) || stack.is(Items.RAW_IRON) || stack.is(Items.IRON_INGOT)
+                        || needCoal && (stack.is(ItemTags.COALS) || OreSupply.coalOre(stack)) || OreSupply.iron(stack) || stack.is(Items.IRON_INGOT)
                         || stack.is(Items.FLINT) || stack.is(Items.ARROW) || stack.is(Items.STRING) || stack.is(Items.FEATHER)
                         || Bag.edible(stack)),4,true))return;
                 if(escort!=null && escort.isAlive() && escort.level()==bot.level() && escort.distanceToSqr(player)<22*22 &&

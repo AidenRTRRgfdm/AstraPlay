@@ -11,6 +11,7 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
@@ -123,12 +124,32 @@ final class Bag {
         }
         return fortune;
     }
-    boolean tool(BlockState state) {
+    boolean hasYieldPick(BlockState state) {
+        for(var stack:inv.getNonEquipmentItems())
+            if(stack.is(ItemTags.PICKAXES) && !broken(stack) && stack.isCorrectToolForDrops(state) &&
+                    yieldRank(stack)>=0)return true;
+        return false;
+    }
+
+    // Read the candidate's own main-hand modifiers before switching slots.
+    // The equipped player's attribute still describes the previous tool.
+    private static double miningSpeed(ItemStack stack,BlockState state) {
+        double speed=stack.getDestroySpeed(state);
+        if(speed<=1 || !stack.isEnchanted())return speed;
+        double[] bonus={0};
+        stack.forEachModifier(EquipmentSlot.MAINHAND,(key,modifier)->{
+            if(key.equals(Attributes.MINING_EFFICIENCY))bonus[0]+=modifier.amount();
+        });
+        return speed+bonus[0];
+    }
+
+    boolean tool(BlockState state){return tool(state,false);}
+    boolean tool(BlockState state,boolean wantCobble) {
         boolean gravel=state.is(Blocks.GRAVEL);
         boolean ore=state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COAL_ORES);
-        boolean rock=state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE);
+        boolean rock=wantCobble && (state.is(Blocks.STONE) || state.is(Blocks.DEEPSLATE));
         int best=-1,bestRank=-1,empty=-1,plain=-1,other=-1;
-        float speed=1;
+        double speed=1;
         for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
             ItemStack stack=inv.getItem(i);
             if(stack.isEmpty()){if(empty<0)empty=i;continue;}
@@ -141,10 +162,8 @@ final class Bag {
             }
             // Fortune never increases cobblestone drops.
             if(rock && rank>0)rank=0;
-            float v=stack.getDestroySpeed(state);
+            double v=miningSpeed(stack,state);
             if(v<=1 && rank<=0)continue;
-            if(stack.is(Items.IRON_PICKAXE) && uses(stack)<105 && !state.is(BlockTags.DIAMOND_ORES))
-                v=Math.min(v,2.8f);
             if(rank>bestRank || rank==bestRank && v>speed){best=i;speed=v;bestRank=rank;}
         }
         if(best>=0 && equip(best))return true;

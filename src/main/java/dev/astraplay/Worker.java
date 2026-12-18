@@ -26,6 +26,8 @@ final class Worker {
     final Bag bag;
     final Gear gear;
     final BoatTravel boat;
+    final EndLanding endLanding=new EndLanding();
+    final FortressDescent stairs=new FortressDescent();
     final NetherBridge bridge=new NetherBridge(this);
     final Recovery recovery;
     final Navigator nav;
@@ -132,10 +134,22 @@ final class Worker {
         gear.tick();
     }
 
+    // Clear a flooded dig on arrival so a surface route does not immediately
+    // turn back toward the same underwater target. Keep job and expedition state.
+    void landed() {
+        if(target!=null && world.isLoaded(target) &&
+                world.getFluidState(target.above()).is(net.minecraft.tags.FluidTags.WATER))abandon();
+        step=roam=null;survey.clear();nav.reset();recovery.clear();
+    }
+
+    boolean swimToward(BlockPos goal) {
+        return breathing.check(goal);
+    }
+
     // In gravel or sand, clear the eye block before continuing down the route.
     // Only mining through normal survival actions is allowed here.
     boolean escapeHazard() {
-        if(!bot.isInWall())return breathing.check();
+        if(!bot.isInWall())return endLanding.tick(this) || swimToward(target!=null?target:roam);
         var eye=BlockPos.containing(bot.getEyePosition());
         for(var dir:java.util.List.of(Direction.UP,Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST)) {
             var p=dir==Direction.UP?eye:eye.relative(dir);
@@ -152,9 +166,9 @@ final class Worker {
         return switch(f) {
             case LOG -> s->s.is(ItemTags.LOGS_THAT_BURN);
             case STONE -> s->s.is(ItemTags.STONE_TOOL_MATERIALS);
-            case IRON -> s->s.is(Items.RAW_IRON)||s.is(Items.IRON_INGOT);
-            case COAL -> s->s.is(ItemTags.COALS);
-            case DIAMOND -> s->s.is(Items.DIAMOND);
+            case IRON -> s->OreSupply.iron(s)||s.is(Items.IRON_INGOT);
+            case COAL -> s->s.is(ItemTags.COALS)||OreSupply.coalOre(s);
+            case DIAMOND -> s->s.is(Items.DIAMOND)||OreSupply.diamondOre(s);
             case OBSIDIAN -> s->s.is(Items.OBSIDIAN);
             case HAY -> s->s.is(Items.HAY_BLOCK);
             case GRAVEL -> s->s.is(Items.FLINT) || s.is(Items.GRAVEL);
@@ -185,7 +199,11 @@ final class Worker {
         } else if (bot.tickCount-pickupStart>95 || drop.hasPickUpDelay() && drop.tickCount<8 && bot.tickCount-pickupStart>20) {
             skipped.put(pickupId,bot.tickCount+300);pickupId=-1;nav.reset();return false;
         }
-        if(!drop.hasPickUpDelay() && bot.distanceToSqr(drop)<5 && !bag.makeRoom(drop.getItem()))return false;
+        if(!drop.hasPickUpDelay() && bot.distanceToSqr(drop)<5 && !bag.makeRoom(drop.getItem())){
+            // Do not keep every teammate waiting at an uncollectible item.
+            skipped.put(drop.getId(),bot.tickCount+60);pickupId=-1;
+            action="Pack full • skipping "+drop.getItem().getItemName().getString();return false;
+        }
         pickupUntil=bot.tickCount+10;
         if(survey.team!=null)survey.team.claim(this,pickupId);
         action="Picking up "+drop.getItem().getItemName().getString();
@@ -194,6 +212,11 @@ final class Worker {
             Drive.look(bot,drop.position());
             if(!drop.hasPickUpDelay()) Drive.steer(bot,drop.position().subtract(bot.position()),0.45,false,dy>0.8);
             return true;
+        }
+        if(dy< -1.3 && PackSpace.priority(drop.getItem()) && world.dimension()==net.minecraft.world.level.Level.NETHER) {
+            if(stairs.tick(this,drop.blockPosition()))return true;
+            // Do not revert to breaking the floor straight down for a rod.
+            if(!bot.hasLineOfSight(drop))return false;
         }
         if((dy< -1.3 || dy>1.4) && bot.distanceTo(drop)<4.6) {
             var ray=Terrain.ray(bot,drop.position().add(0,0.1,0));
@@ -388,6 +411,8 @@ final class Worker {
             if (target!=null) {started=lastCloser=now;closest=target.distSqr(bot.blockPosition());attempts=0;return;}
         }
         if(target==null && now>=nextSearch) {
+            var placed=OreSupply.placeForMining(this,f);
+            if(placed!=null){lockTarget(placed);action="Re-mining "+f.label;return;}
             int radius=switch(f){case LOG,DIAMOND,OBSIDIAN->48;case STONE->10;default->32;};
             int height=switch(f){case STONE->12;case IRON->32;case DIAMOND->70;case OBSIDIAN->48;default->17;};
             target=survey.seek(f,radius,height);
@@ -415,7 +440,7 @@ final class Worker {
         double distance=target.distSqr(bot.blockPosition());
         if(distance<closest){closest=distance;lastCloser=now;}
         if (now-lastCloser>520 || now-started>4900 || attempts>5 || hands.unsafe(target)) {abandon();return;}
-        if (hands.mine(target)) {
+        if (hands.mine(target,f==Find.STONE)) {
             // The route timeout measures travel. An in-range slow break on
             // obsidian can last longer than the entire travel timeout.
             lastCloser=now;

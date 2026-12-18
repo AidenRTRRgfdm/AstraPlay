@@ -177,7 +177,7 @@ final class Pilot implements AutoCloseable {
             j.addProperty("blocks_mined",w.hands.mined);
             j.addProperty("logs",b.count(ItemTags.LOGS));j.addProperty("planks",b.count(ItemTags.PLANKS));
             j.addProperty("edibles",b.count(Bag::edible));j.addProperty("picks",b.count(ItemTags.PICKAXES));
-            j.addProperty("raw_iron",b.count(Items.RAW_IRON));j.addProperty("iron",b.count(Items.IRON_INGOT));
+            j.addProperty("raw_iron",b.count(Items.RAW_IRON));j.addProperty("iron_ore",b.count(s->OreSupply.iron(s) && !s.is(Items.RAW_IRON)));j.addProperty("iron",b.count(Items.IRON_INGOT));
             j.addProperty("diamonds",b.count(Items.DIAMOND));j.addProperty("obsidian",b.count(Items.OBSIDIAN));
             j.addProperty("rods",b.count(Items.BLAZE_ROD));j.addProperty("pearls",b.count(Items.ENDER_PEARL));
             j.addProperty("eyes",b.count(Items.ENDER_EYE));

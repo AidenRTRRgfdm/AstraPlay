@@ -17,6 +17,56 @@ import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Runs against Minecraft using Fabric GameTest in an isolated world. */
 public class SmokeTest {
+    @GameTest(maxTicks=200,skyAccess=true)
+    public void swimOut(GameTestHelper h){
+        var world=h.getLevel();
+        var start=h.absolutePos(new BlockPos(3,172,3));
+        for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++){
+            int edge=Math.max(Math.abs(x),Math.abs(z));
+            for(int y=-1;y<=4;y++)world.setBlock(start.offset(x,y,z),
+                    (y==-1 || edge>=4?Blocks.STONE:Blocks.WATER).defaultBlockState(),18);
+        }
+        var bot=new Avatar(world,"SwimOut",Vec3.atBottomCenterOf(start),false);
+        bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.WATER_BREATHING,400,9));
+        bot.join();
+        var worker=new Worker(bot);
+        h.onEachTick(()->{
+            worker.begin();
+            worker.escapeHazard();
+            if(bot.isAlive() && bot.onGround() && !bot.isInWater() && bot.getY()>=start.getY()+5){
+                System.out.println("SWIM OUT PASS Water Breathing, reached dry bank in "+h.getTick()+" ticks");
+                bot.retire();h.succeed();
+            }else if(h.getTick()>180){
+                var pos=bot.position();bot.retire();h.fail("Did not leave water at "+pos);
+            }
+        });
+    }
+
+    @GameTest(maxTicks=200,skyAccess=true)
+    public void airPocket(GameTestHelper h){
+        var world=h.getLevel();
+        var start=h.absolutePos(new BlockPos(3,186,3));
+        for(int x=-4;x<=4;x++)for(int z=-3;z<=3;z++)for(int y=-1;y<=5;y++){
+            var block=Math.abs(x)==4 || Math.abs(z)==3 || y==-1 || y>=3?Blocks.STONE:Blocks.WATER;
+            if(x>=2 && x<4 && Math.abs(z)<=1 && y>=3 && y<5)block=Blocks.AIR;
+            world.setBlock(start.offset(x,y,z),block.defaultBlockState(),18);
+        }
+        var bot=new Avatar(world,"AirPocket",Vec3.atBottomCenterOf(start),false);
+        bot.join();
+        var worker=new Worker(bot);
+        h.onEachTick(()->{
+            if(h.getTick()==4)bot.setAirSupply(100);
+            worker.begin();worker.escapeHazard();
+            if(h.getTick()>4 && bot.isAlive() && bot.getAirSupply()>=255 && bot.getX()>start.getX()+2){
+                System.out.println("AIR POCKET PASS swam out from under a low ceiling");
+                bot.retire();h.succeed();
+            }else if(!bot.isAlive() || h.getTick()>180){
+                bot.retire();h.fail("Missed the air pocket");
+            }
+        });
+    }
+
+
     @GameTest(maxTicks=40,skyAccess=true)
     public void selectors(GameTestHelper h) {
         var world=h.getLevel();
@@ -538,6 +588,245 @@ public class SmokeTest {
             String result="picks="+picks+" tables="+tables+" spare="+spare+" planks="+planks;
             if(!live || picks!=5 || tables!=1 || spare!=0 || planks!=5*40-4)h.fail("Shared workbench "+result);
             System.out.println("TEAMWORK PASS "+result);
+            h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=80,skyAccess=true)
+    public void packCleanup(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=pad(h,132).offset(3,0,3);
+        var host=huntRunner(world,"PackHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(84,host,Session.Mode.RUN,false,false,null);
+        if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("No room for second miner");
+        game.supplies.set(SupplyLink.Mode.FULL);
+        game.keepOnClose();
+        var a=game.first.bag;
+        var b=new Bag(game.team.avatars().getFirst());
+        b.link=game.supplies;
+        for(int i=0;i<36;i++){
+            a.inv.setItem(i,new ItemStack(i>=25?Items.STONE:Items.EMERALD,64));
+            host.getInventory().setItem(i,new ItemStack(Items.STONE,64));
+        }
+        var special=new ItemStack(Items.ROTTEN_FLESH);
+        special.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Keep"));
+        a.inv.setItem(24,special);
+        game.a.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.SHIELD));
+        var playerPack=new Bag(host);
+        playerPack.link=game.supplies;
+
+        // No incoming item or inventory command. One shared drop in the first tick.
+        a.space.checkNearby();b.space.checkNearby();playerPack.space.checkNearby();
+        if(a.inv.countItem(Items.STONE)!=640 || b.inv.countItem(Items.STONE)!=640)
+            h.fail("Expected exactly one drop for a shared pack");
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            a.space.checkNearby();b.space.checkNearby();playerPack.space.checkNearby();
+        });
+        h.runAfterDelay(54,()->{
+            try(game){
+                var drops=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        game.a.getBoundingBox().inflate(9),e->e.isAlive() && PackSpace.left(e));
+                int removed=drops.stream().filter(e->e.getItem().is(Items.STONE)).mapToInt(e->e.getItem().getCount()).sum();
+                if(removed!=128 || a.inv.countItem(Items.STONE)!=576 || b.inv.countItem(Items.STONE)!=576 ||
+                        a.inv.getNonEquipmentItems().stream().filter(ItemStack::isEmpty).count()!=2 ||
+                        a.inv.countItem(Items.EMERALD)!=24*64 || a.inv.getItem(24)!=special ||
+                        !b.bot.getOffhandItem().is(Items.SHIELD) || playerPack.inv.countItem(Items.STONE)!=36*64)
+                    h.fail("Dropped too much, picked up clutter or touched protected inventory");
+                drops.forEach(e->e.discard());
+                System.out.println("PACK CLEANUP PASS two free slots, two physical stacks, protected host and equipment");
+            }finally{host.getTextFilter().leave();}
+            h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void fullPackObsidian(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=pad(h,171).offset(3,0,3);
+        var host=huntRunner(world,"PortalHost",Vec3.atBottomCenterOf(camp.north(3)));
+        try(var game=Session.start(85,host,Session.Mode.RUN,false,false,null)){
+            if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("No room for second miner");
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.keepOnClose();
+            var a=game.first.bag;
+            var b=new Bag(game.team.avatars().getFirst());
+            b.link=game.supplies;
+            var inv=a.inv;
+            for(int i=0;i<36;i++)inv.setItem(i,new ItemStack(i<26?Items.DIAMOND:Items.OAK_LOG,64));
+            inv.setItem(0,new ItemStack(Items.DIAMOND_PICKAXE));
+            inv.setItem(35,new ItemStack(Items.BIRCH_LEAVES));
+            inv.setItem(34,new ItemStack(Items.COARSE_DIRT,64));
+            inv.setItem(33,new ItemStack(Items.COBBLESTONE,64));
+            inv.setItem(32,new ItemStack(Items.COPPER_ORE,64));
+            var custom=new ItemStack(Items.OAK_LEAVES);
+            custom.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("Keepsake"));
+            inv.setItem(31,custom);
+            a.space.checkNearby();
+            if(inv.getFreeSlot()!=35 || inv.countItem(Items.COARSE_DIRT)!=64)h.fail("Did not drop plain leaves first");
+
+            // One miner refills the slot while another reaches loose obsidian
+            // on the same tick. The portal block must beat unrelated dirt.
+            inv.setItem(35,new ItemStack(Items.IRON_INGOT,64));
+            var at=b.bot.position();
+            var dirt=new net.minecraft.world.entity.item.ItemEntity(world,at.x,at.y,at.z,new ItemStack(Items.DIRT));
+            var obsidian=new net.minecraft.world.entity.item.ItemEntity(world,at.x,at.y,at.z,new ItemStack(Items.OBSIDIAN,3));
+            dirt.setPickUpDelay(0);obsidian.setPickUpDelay(0);
+            world.addFreshEntity(dirt);world.addFreshEntity(obsidian);
+            b.space.checkNearby();
+            var discarded=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    game.a.getBoundingBox().inflate(10),e->e.isAlive() && PackSpace.left(e));
+            if(discarded.size()!=2 || discarded.stream().noneMatch(e->e.getItem().is(Items.BIRCH_LEAVES)) ||
+                    discarded.stream().noneMatch(e->e.getItem().is(Items.COARSE_DIRT) && e.getItem().getCount()==64) ||
+                    obsidian.isAlive() || !dirt.isAlive() || inv.countItem(Items.OBSIDIAN)!=3 ||
+                    inv.countItem(Items.COBBLESTONE)!=64 || inv.countItem(Items.DIAMOND)!=25*64 ||
+                    inv.countItem(Items.COPPER_ORE)!=64 || inv.countItem(Items.OAK_LOG)!=5*64 ||
+                    inv.getItem(31)!=custom || !inv.getItem(0).is(Items.DIAMOND_PICKAXE))
+                h.fail("Could not make room for obsidian or changed protected items");
+            discarded.forEach(e->e.discard());
+            // With no ordinary clutter left, a shared pack may replace
+            // duplicate wood with progress items while keeping a reserve.
+            var loot=java.util.List.of(Items.BLAZE_ROD,Items.ENDER_PEARL,Items.BLAZE_POWDER,Items.ENDER_EYE);
+            for(var item:loot){
+                var loose=new net.minecraft.world.entity.item.ItemEntity(world,at.x,at.y,at.z,new ItemStack(item,2));
+                loose.setPickUpDelay(0);world.addFreshEntity(loose);
+            }
+            var next=new Bag(b.bot);
+            next.link=game.supplies;
+            next.space.checkNearby();
+            var logs=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    game.a.getBoundingBox().inflate(10),e->e.isAlive() && PackSpace.left(e));
+            if(loot.stream().anyMatch(item->inv.countItem(item)!=2) || inv.countItem(Items.OBSIDIAN)!=3 ||
+                    inv.countItem(Items.OAK_LOG)!=64 || inv.countItem(Items.COBBLESTONE)!=64 ||
+                    inv.countItem(Items.DIAMOND)!=25*64 || inv.countItem(Items.COPPER_ORE)!=64 ||
+                    inv.getItem(31)!=custom || !dirt.isAlive() ||
+                    logs.stream().filter(e->e.getItem().is(Items.OAK_LOG)).mapToInt(e->e.getItem().getCount()).sum()!=256)
+                h.fail("Priority drops did not replace duplicate logs or the reserve was lost");
+            logs.forEach(e->e.discard());dirt.discard();
+            System.out.println("OBSIDIAN PICKUP PASS obsidian, blaze rods, powder, pearls and eyes replaced debris and extra logs");
+        }finally{host.getTextFilter().leave();}
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void pearlPile(GameTestHelper h) {
+        var world=h.getLevel();
+        var host=huntRunner(world,"PearlHost",Vec3.atBottomCenterOf(pad(h,125).offset(3,0,3)));
+        try(var game=Session.start(86,host,Session.Mode.RUN,false,false,null)){
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.keepOnClose();
+            var bag=game.first.bag;
+            var inv=bag.inv;
+            for(int i=0;i<36;i++)inv.setItem(i,new ItemStack(Items.DIAMOND,64));
+            inv.setItem(0,new ItemStack(Items.DIAMOND_PICKAXE));
+            inv.setItem(1,new ItemStack(Items.BLAZE_POWDER,64));
+            inv.setItem(2,new ItemStack(Items.BLAZE_POWDER,64));
+            inv.setItem(3,new ItemStack(Items.BLAZE_ROD,58));
+            inv.setItem(4,new ItemStack(Items.BLAZE_ROD,64));
+            var pos=game.a.position();
+            var piles=new java.util.ArrayList<net.minecraft.world.entity.item.ItemEntity>();
+            for(int i=0;i<4;i++){
+                var loose=new net.minecraft.world.entity.item.ItemEntity(world,pos.x,pos.y,pos.z,new ItemStack(Items.ENDER_PEARL,16));
+                loose.setPickUpDelay(0);world.addFreshEntity(loose);piles.add(loose);
+            }
+            bag.space.checkNearby();
+            if(inv.countItem(Items.ENDER_PEARL)!=16 || piles.stream().filter(e->e.isAlive()).count()!=3)
+                h.fail("Did not take just one stack of pearls");
+            for(int i=0;i<13;i++)if(!bag.craft(2,Items.BLAZE_POWDER,Items.ENDER_PEARL))
+                h.fail("Could not craft eye "+i);
+            if(inv.countItem(Items.ENDER_EYE)!=13 || inv.countItem(Items.ENDER_PEARL)!=3 ||
+                    inv.countItem(Items.DIAMOND)!=31*64 || inv.countItem(Items.DIAMOND_PICKAXE)!=1 ||
+                    inv.countItem(Items.BLAZE_ROD)<32 || inv.countItem(Items.BLAZE_POWDER)<32)
+                h.fail("Lost a tool, a blaze reserve or a crafted eye");
+            piles.forEach(e->e.discard());
+            System.out.println("PEARLS PASS full pack made 13 eyes and retained tools and blaze reserves");
+        }finally{host.getTextFilter().leave();}
+        h.succeed();
+    }
+
+    private static ItemStack boostedIronPick(ServerLevel world) {
+        var registry=world.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT);
+        var pick=new ItemStack(Items.IRON_PICKAXE);
+        pick.enchant(registry.getOrThrow(Enchantments.EFFICIENCY),5);
+        pick.enchant(registry.getOrThrow(Enchantments.UNBREAKING),3);
+        pick.enchant(registry.getOrThrow(Enchantments.MENDING),1);
+        pick.enchant(registry.getOrThrow(Enchantments.FORTUNE),3);
+        pick.enchant(registry.getOrThrow(Enchantments.SILK_TOUCH),1);
+        return pick;
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void boostedPick(GameTestHelper h) {
+        var world=h.getLevel();
+        var bot=new Avatar(world,"BoostMiner",Vec3.atBottomCenterOf(pad(h,145).offset(3,0,3)),false);
+        bot.join();
+        try {
+            var bag=new Bag(bot);
+            var iron=boostedIronPick(world);
+            var diamond=new ItemStack(Items.DIAMOND_PICKAXE);
+            if(iron.getEnchantments().size()!=5)h.fail("Missing enchanted pick fixture");
+            bag.inv.setItem(0,diamond);
+            bag.inv.setItem(1,iron);
+            for(var block:java.util.List.of(Blocks.ANDESITE,Blocks.NETHERRACK,Blocks.STONE)){
+                bag.inv.setSelectedSlot(0);
+                bag.tool(block.defaultBlockState());
+                if(bot.getMainHandItem()!=iron)h.fail("Skipped faster Efficiency pick on "+block);
+            }
+            for(var block:java.util.List.of(Blocks.IRON_ORE,Blocks.DEEPSLATE_DIAMOND_ORE,Blocks.COAL_ORE,Blocks.OBSIDIAN)){
+                bag.inv.setSelectedSlot(1);
+                bag.tool(block.defaultBlockState());
+                if(bot.getMainHandItem()!=diamond || !bot.hasCorrectToolForDrops(block.defaultBlockState()))
+                    h.fail("Skipped suitable non-Silk pick for "+block);
+            }
+            bag.inv.setSelectedSlot(1);
+            bag.tool(Blocks.STONE.defaultBlockState(),true);
+            if(bot.getMainHandItem()!=diamond)h.fail("Used Silk Touch while gathering cobblestone");
+            System.out.println("BOOSTED PICK PASS fast iron for digging, diamond for raw drops, cobblestone and obsidian");
+        }finally{bot.getInventory().clearContent();bot.retire();}
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=290,skyAccess=true)
+    public void silkSmelt(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=pad(h,158).offset(3,0,3);
+        var ore=camp.west();
+        var furnace=camp.east(2);
+        world.setBlockAndUpdate(ore,Blocks.DEEPSLATE_IRON_ORE.defaultBlockState());
+        world.setBlockAndUpdate(furnace,Blocks.FURNACE.defaultBlockState());
+        var bot=new Avatar(world,"SilkSmelter",Vec3.atBottomCenterOf(camp),false);
+        bot.join();
+        var runner=new Runner(new Worker(bot));
+        var inv=bot.getInventory();
+        inv.setItem(0,boostedIronPick(world));inv.setSelectedSlot(0);
+        inv.setItem(1,new ItemStack(Items.COAL));
+        for(int i=2;i<36;i++)inv.setItem(i,new ItemStack(i<5?Items.STONE:Items.EMERALD,64));
+        if(!bot.gameMode.destroyBlock(ore))h.fail("Could not mine Silk Touch ore");
+        var drops=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                new net.minecraft.world.phys.AABB(ore).inflate(1),e->e.isAlive() && e.getItem().is(Items.DEEPSLATE_IRON_ORE));
+        if(drops.size()!=1 || drops.getFirst().getItem().getCount()!=1)h.fail("Expected one Silk Touch ore block");
+        var drop=drops.getFirst();
+        drop.setPickUpDelay(0);
+        runner.bag.space.checkNearby();
+        drop.playerTouch(bot);
+        if(inv.countItem(Items.DEEPSLATE_IRON_ORE)!=1 || inv.countItem(Items.STONE)!=128)
+            h.fail("Full backpack ignored dropped ore block");
+        runner.fire.stations[0]=furnace;
+        runner.fire.start(1);
+        var tile=(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)world.getBlockEntity(furnace);
+        if(tile==null || !tile.getItem(0).is(Items.DEEPSLATE_IRON_ORE) || !tile.getItem(1).is(Items.COAL))
+            h.fail("Did not load the actual Silk Touch drop and fuel");
+        h.runAfterDelay(225,()->{
+            try {
+                if(!tile.getItem(2).is(Items.IRON_INGOT) || !runner.fire.advance() || runner.fire.busy() ||
+                        inv.countItem(Items.IRON_INGOT)!=1 || !tile.getItem(2).isEmpty() ||
+                        inv.countItem(Items.DEEPSLATE_IRON_ORE)!=0 || inv.countItem(Items.COAL)!=0)
+                    h.fail("Silk Touch ore did not yield exactly one real ingot");
+                System.out.println("SILK SMELT PASS full pack, mined ore block, one furnace and one ingot");
+            }finally{
+                inv.clearContent();bot.retire();
+                world.setBlockAndUpdate(furnace,Blocks.AIR.defaultBlockState());
+            }
             h.succeed();
         });
     }
