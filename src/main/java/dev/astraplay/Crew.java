@@ -420,7 +420,7 @@ final class Crew implements AutoCloseable {
                 session.message(m.bot.getPlainTextName()+(m.bot.getHealth()<=0?" fell":" left the team")+" • "+m.bot.blockPosition().toShortString());
             }
         }
-        if(player.tickCount>=planAt)assignWork();
+        if(session.project==null && player.tickCount>=planAt)assignWork();
         sites.clear();
         var next=session.runner==null?null:session.runner.trip.site();
         if(next!=null) {
@@ -442,7 +442,7 @@ final class Crew implements AutoCloseable {
                 boolean action=m.w.endEntry.active(m.bot.tickCount) || m.w.endLanding.active() || EndLanding.arriving(m.bot) || m.bot.isInWater() || m.w.boat.riding() || m.w.bridge.busy() || m.exit!=null || m.crossing!=null && (m.bot.level()!=m.crossing.world() ||
                     m.bot.blockPosition().distSqr(m.portal)<9) || m.w.hands.digging!=null || m.fighting || m.bot.isUsingItem() ||
                     currentSite!=null && currentSite.level()==m.bot.level() && currentSite.near(m.bot.position(),.15);
-                boolean due=(m.bot.tickCount+m.slot)%2==0;
+                boolean due=session.project!=null && n<=12 || (m.bot.tickCount+m.slot)%2==0;
                 if(k>0 && !action && (!due || System.nanoTime()>end)) {
                     if(due && waiting<0)waiting=index;
                     if(m.bot.tickCount-m.lastWork>2)m.bot.idle();
@@ -857,6 +857,11 @@ final class Crew implements AutoCloseable {
         }
 
         void work() {
+            if(session.project!=null) {
+                if(session.project.sameWorld(w))session.project.work(w,r);
+                else {w.begin();if(!w.escapeHazard() && !r.defend(8))w.action="Build in another dimension";}
+                return;
+            }
             if(transit() || makeSpace())return;
             Job job=job();
             if(job==Job.SPEEDRUNNER && sharesBuilder(w) && bot.level().dimension()==Level.OVERWORLD &&

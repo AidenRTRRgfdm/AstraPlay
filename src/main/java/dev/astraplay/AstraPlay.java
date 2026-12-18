@@ -203,7 +203,7 @@ public final class AstraPlay implements ModInitializer {
                 .executes(c->{
                     if(!fromHost(c))return 0;
                     if(current==null)return error(c.getSource(),"Start a group with J first.");
-                    c.getSource().sendSystemMessage(prefix().append(Component.literal("Click to type a goal • try get 8 logs")
+                    c.getSource().sendSystemMessage(prefix().append(Component.literal("Click to type a goal • try build me a castle")
                         .withStyle(s->s.withColor(ChatFormatting.AQUA).withClickEvent(new ClickEvent.SuggestCommand("/astra goal ")))));
                     return 1;
                 })

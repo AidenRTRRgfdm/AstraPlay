@@ -63,6 +63,9 @@ final class Session implements AutoCloseable {
     private Combat.Stance override;
     private String order="";
     GoalTask task;
+    BuildProject project;
+    private Blueprint fallback;
+    private java.util.List<GoalPlan.Step> remaining=java.util.List.of();
     Worker first;
     final Worker second;
     Runner runner;
@@ -168,6 +171,7 @@ final class Session implements AutoCloseable {
             if(team!=null)data.put("crew",team.saveCrew());
             if(second!=null)data.put("second",second.saveTask());
         }
+        if(project!=null)data.put("building",project.save());
         data.put("supplies",link);
         return data;
     }
@@ -220,6 +224,7 @@ final class Session implements AutoCloseable {
         if(roster.size()!=actors.size() || !new java.util.HashSet<>(roster).containsAll(actors.values()))
             throw new IllegalArgumentException("Incomplete bot roster");
         s.supplies.loadLink(data.getCompoundOrEmpty("supplies"));
+        if(data.contains("building"))s.project=BuildProject.load(s,data.getCompoundOrEmpty("building"));
         return s;
     }
 
@@ -273,7 +278,8 @@ final class Session implements AutoCloseable {
         return mode.duel() && ((one==a && two==opponent()) || (two==a && one==opponent()));
     }
     private void endTask() {
-        if(task==null)return;
+        if(task==null && project==null)return;
+        if(project!=null){project=null;team.afterPack();}
         task=null;
         first.reset();
         first.recovery.clear();
@@ -281,6 +287,7 @@ final class Session implements AutoCloseable {
         Drive.idle(a);
     }
     private void resetOrder(boolean cancelPlanner) {
+        remaining=java.util.List.of();fallback=null;
         if(cancelPlanner && pilot!=null)pilot.clearGoal();
         endTask();
         override=null;overrideUntil=0;order="";
@@ -289,19 +296,79 @@ final class Session implements AutoCloseable {
     }
     private boolean reject(String reason){message(reason);return false;}
 
+    private boolean build(Blueprint plan) {
+        if(team==null)return reject("Use Follow or Speedrun for a team build. A duel or hunt must keep its rules.");
+        var found=BuildProject.find(this,plan);
+        if(found==null)return reject("No clear plot nearby. Try flat ground with "+(plan.width+2)+" × "+(plan.depth+2)+" empty spaces and six blocks of headroom.");
+        resetOrder(true);
+        first.reset();team.afterPack();
+        project=found;
+        message("Team build • "+project.status()+" • "+BuildSupply.availableCount(first.bag,plan.material)+" blocks ready in leader’s pack");
+        return true;
+    }
+
     boolean prompt(String text) {
         String line=text.strip();
-        if(line.equalsIgnoreCase("ai") || line.regionMatches(true,0,"ai ",0,3)) {
-            if(pilot==null)return reject("This group is Local. Start a GPT-6.3 Astra group to send an AI goal.");
-            if(line.length()<=3)return reject("Add a strategy after ai. Only that text goes to Astra with the game summary.");
-            String error=pilot.requestGoal(line.substring(3));
-            if(error!=null)return reject(error);
-            resetOrder(false);
-            message("Astra goal queued for the next decision • see J → Activity → Astra plans");
-            return true;
-        }
+        boolean forced=line.equalsIgnoreCase("ai") || line.regionMatches(true,0,"ai ",0,3);
+        if(forced && pilot==null)return reject("This group is Local. Choose GPT-6.3 Astra for free-form requests.");
+        if(forced && line.length()<=3)return reject("Add your request after ai. Your words go to Astra with the game summary.");
+        if(forced)line=line.substring(3).strip();
         GoalPrompt g=GoalPrompt.parse(line);
-        if(g==null)return reject("Try one goal like get 8 logs or explore north. Press Tab for more.");
+        if(!forced && g!=null)return action(g,line);
+        Blueprint preset=Blueprint.parse(line);
+        if(preset!=null && team==null)return reject("Start a Follow or Speedrun group to build together.");
+        if(pilot==null) {
+            if(preset!=null)return build(preset);
+            return reject("Local accepts one supported goal like build me a castle. Use GPT-6.3 Astra for free-form plans.");
+        }
+        String error=pilot.requestGoal(line);
+        if(error!=null){
+            if(preset==null || forced)return reject(error);
+            message(error+" • using the local pattern");
+            return build(preset);
+        }
+        fallback=preset;
+        message("Astra is planning your request • J → Activity → Astra plans • /astra goal clear cancels");
+        return true;
+    }
+
+    private void plannerResult() {
+        GoalPlan reply=pilot.takePlan();
+        String error=pilot.goalError();
+        if(reply==null && error.isEmpty())return;
+        var local=fallback;fallback=null;
+        if(reply==null || reply.steps.isEmpty()){
+            String why=reply==null?"Planner unavailable • "+error:"Astra cannot do that with the available actions";
+            if(local!=null){message(why+" • using the local pattern");build(local);}
+            else message(why+". Try another goal.");
+            return;
+        }
+        for(var step:reply.steps) {
+            if(step.build()!=null) {
+                if(team==null){message("Use Follow or Speedrun for a team build.");return;}
+            } else {
+                boolean valid=switch(step.goal().kind()) {
+                    case PROGRESS -> runner!=null;
+                    case RUSH,FLANK,COUNTER,RETREAT,BALANCED -> true;
+                    case CLEAR,STATUS -> false;
+                    default -> team!=null;
+                };
+                if(!valid){message("This plan needs another game mode.");return;}
+            }
+        }
+        var summary=reply.steps.stream().map(step->step.build()!=null?step.build().kind.name():step.goal().kind().name())
+            .collect(java.util.stream.Collectors.joining(" → ")).toLowerCase(Locale.ROOT);
+        AstraPlay.plan("Plan • "+summary);
+        message("Astra plan • "+summary);
+        runStep(reply.steps);
+    }
+    private void runStep(java.util.List<GoalPlan.Step> steps) {
+        var next=steps.getFirst();
+        if(next.build()!=null?build(next.build()):action(next.goal(),""))
+            remaining=java.util.List.copyOf(steps.subList(1,steps.size()));
+        else remaining=java.util.List.of();
+    }
+    private boolean action(GoalPrompt g,String line) {
         switch(g.kind()) {
             case STATUS -> {message(label()+" • "+brain()+" • "+activity());return true;}
             case CLEAR -> {resetOrder(true);message("Goal cleared • "+label());return true;}
@@ -381,6 +448,8 @@ final class Session implements AutoCloseable {
     }
     String brain() {
         String status=pilot==null?"Local":pilot.status();
+        if(pilot!=null && pilot.hasGoal())return "Astra planning your goal";
+        if(project!=null)return project.status();
         if(task!=null)return "Goal • "+task.label();
         return a.tickCount<overrideUntil?"Order • "+order+" / "+status:status;
     }
@@ -476,7 +545,7 @@ final class Session implements AutoCloseable {
 
     void changeLead(Worker worker,Runner route) {
         if(pilot!=null && pilot.hasGoal())pilot.clearGoal();
-        task=null;
+        task=null;fallback=null;remaining=java.util.List.of();
         a=worker.bot;first=worker;runner=route;
         first.bag.link=supplies;supplies.dirty();
         announce=route==null?0:route.best;
@@ -527,7 +596,12 @@ final class Session implements AutoCloseable {
         if(self)Drive.idle(a);
         LivingEntity opponent=opponent();
         if(override!=null && a.tickCount>=overrideUntil){override=null;first.combat.stance=Combat.Stance.BALANCED;}
-        if(pilot!=null && task==null && a.isAlive() && a.tickCount>=overrideUntil)pilot.tick(mode.name(),first,runner,opponent!=null && a.level()==opponent.level()?opponent:null);
+        if(!remaining.isEmpty() && task==null && project==null && a.tickCount>=overrideUntil && (pilot==null || !pilot.hasGoal()))
+            runStep(remaining);
+        if(pilot!=null && a.isAlive() && (pilot.hasGoal() || task==null && project==null && a.tickCount>=overrideUntil)){
+            pilot.tick(mode.name(),first,runner,opponent!=null && a.level()==opponent.level()?opponent:null);
+            plannerResult();
+        }
         if(pilot!=null && !pilot.status().equals(lastBrain)) {
             lastBrain=pilot.status();
             if(lastBrain.startsWith("Local"))message("Astra unavailable • "+lastBrain+" • using local play");
@@ -547,9 +621,18 @@ final class Session implements AutoCloseable {
             roundCountdown--;
         } else {
             gameTicks++;
-            if(task!=null) {
+            if(project!=null){
+                String result=followGate!=null?"Build stopped • following you through the portal":project.tick(this);
+                if(result!=null){
+                    if(!project.done())remaining=java.util.List.of();
+                    endTask();message(result);
+                }
+            } else if(task!=null) {
                 String result=followGate!=null?"Goal stopped • following you through the portal":task.tick(this);
-                if(result!=null){endTask();message(result+" • "+label());}
+                if(result!=null){
+                    if(followGate!=null || task.failed())remaining=java.util.List.of();
+                    endTask();message(result+" • "+label());
+                }
             } else if(mode.duel()) {
                 first.begin();
                 if(!first.swimToward(opponent.blockPosition())){

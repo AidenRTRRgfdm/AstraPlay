@@ -19,12 +19,15 @@ final class GoalTask {
     private final BlockPos destination;
     private final int start;
     private int remaining;
+    private boolean failed;
+    boolean failed(){return failed;}
+    private String failure(String reason){failed=true;return reason;}
 
     static List<String> examples(Session s) {
         var choices=new ArrayList<>(List.of("status","clear","rush","counter","flank","balanced","retreat"));
         if(s!=null && s.runner!=null)choices.addAll(List.of("progress","beat the game","stock_wood","forage","scout","defend"));
         if(s==null || s.team!=null) {
-            choices.addAll(List.of("get 8 logs","mine 3 iron","mine 16 stone","mine 2 diamonds",
+            choices.addAll(List.of("build me a castle","build a wooden tower","build a stone wall","build a house","get 8 logs","mine 3 iron","mine 16 stone","mine 2 diamonds",
                 "find food","explore north","explore south","explore east","explore west","go to 100 64 -30","protect me"));
             if(s==null || !s.self)choices.add("follow me");
         }
@@ -90,13 +93,13 @@ final class GoalTask {
     String tick(Session s) {
         Worker w=s.first;
         if(s.a.level()!=level || (goal.kind()==GoalPrompt.Kind.DEFEND || goal.kind()==GoalPrompt.Kind.FOLLOW)
-                && s.owner.level()!=level)return "Goal stopped • dimension changed";
+                && s.owner.level()!=level)return failure("Goal stopped • dimension changed");
         if(goal.amount()>0 && count()-start>=goal.amount())return "Collected • "+label();
         if(destination!=null && s.a.position().distanceToSqr(Vec3.atBottomCenterOf(destination))<=1.5)
             return "Arrived • "+destination.toShortString();
-        if(remaining--<=0)return (destination!=null || goal.amount()>0?"Timed out":"Finished")+" • "+label();
+        if(remaining--<=0)return destination!=null || goal.amount()>0?failure("Timed out • "+label()):"Finished • "+label();
         if(s.mode!=Session.Mode.RUN && !s.self && s.a.distanceToSqr(s.owner)>126*126)
-            return "Goal stopped • returning to you";
+            return failure("Goal stopped • returning to you");
         if(s.runner!=null && (skills.fire.busy() || skills.trip.casting())) {
             skills.tick();
             return null;
