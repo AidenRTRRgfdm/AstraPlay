@@ -542,6 +542,70 @@ public class SmokeTest {
         });
     }
 
+    @GameTest(maxTicks=290,skyAccess=true)
+    public void saveSmelt(GameTestHelper h) {
+        var level=h.getLevel();
+        var camp=pad(h,119).offset(3,0,3);
+        var furnace=camp.east(2);
+        level.setBlockAndUpdate(furnace,Blocks.FURNACE.defaultBlockState());
+        var host=huntRunner(level,"SaveHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var health=net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH;
+        var speed=net.minecraft.world.effect.MobEffects.SPEED;
+        net.minecraft.nbt.CompoundTag data;
+        java.util.UUID id;
+        try(var game=Session.start(83,host,Session.Mode.RUN,false,false,null)) {
+            game.keepOnClose();
+            var bot=game.a;
+            id=bot.getUUID();
+            bot.snapTo(Vec3.atBottomCenterOf(camp),0,0);bot.connection.resetPosition();
+            bot.setOnGround(true);
+            bot.getAttribute(health).setBaseValue(30);bot.setHealth(27);
+            bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(speed,460,1));
+            game.first.combat.stance=Combat.Stance.COUNTER;
+            game.runner.mark(5,"Raw iron");
+            game.runner.goal(Runner.Goal.STOCK_WOOD,500);
+            game.runner.fire.stations[0]=furnace;
+            game.first.bag.give(new ItemStack(Items.RAW_IRON));
+            game.first.bag.give(new ItemStack(Items.COAL));
+            game.runner.fire.start(1);
+            if(!game.runner.fire.busy() || game.first.bag.has(Items.RAW_IRON))h.fail("Smelt did not start");
+            game.pause();
+            data=game.saveSession().copy();
+        }
+        var loaded=Session.loadSession(host,data);
+        loaded.keepOnClose();
+        for(var actor:loaded.actors())((Avatar)actor).join();
+        var bot=loaded.a;
+        var effect=bot.getEffect(speed);
+        if(!loaded.paused || loaded.mode!=Session.Mode.RUN || !id.equals(bot.getUUID()) ||
+                bot.getMaxHealth()!=30 || bot.getHealth()!=27 || effect==null ||
+                effect.getAmplifier()!=1 || effect.getDuration()!=460 ||
+                loaded.first.combat.stance!=Combat.Stance.COUNTER || loaded.runner.best!=5 ||
+                !loaded.runner.milestone.equals("Raw iron") || loaded.runner.goal()!=Runner.Goal.STOCK_WOOD ||
+                !loaded.runner.fire.busy() || !furnace.equals(loaded.runner.fire.stations[0])) {
+            loaded.close();host.getTextFilter().leave();
+            h.fail("Lost saved attributes, effect, runner goal or smelting task");
+        }
+        // The real furnace cooks during the pause. Only the resumed job may collect its output.
+        h.runAfterDelay(225,()->{
+            try(loaded) {
+                var tile=(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)level.getBlockEntity(furnace);
+                if(tile==null || !tile.getItem(2).is(Items.IRON_INGOT) || tile.getItem(2).getCount()!=1 ||
+                        loaded.first.bag.has(Items.IRON_INGOT) || loaded.first.bag.has(Items.RAW_IRON))
+                    h.fail("Saved iron was lost or duplicated");
+                loaded.pause();
+                if(!loaded.tick() || loaded.runner.fire.busy() || loaded.first.bag.count(Items.IRON_INGOT)!=1 ||
+                        !tile.getItem(2).isEmpty() || loaded.runner.fire.batches!=1)
+                    h.fail("Restored runner did not finish the same furnace batch");
+                System.out.println("SAVE SMELT PASS paused task, effect, attribute and one ingot");
+            } finally {
+                host.getTextFilter().leave();
+                level.setBlockAndUpdate(furnace,Blocks.AIR.defaultBlockState());
+            }
+            h.succeed();
+        });
+    }
+
     @GameTest(maxTicks=1200,skyAccess=true)
     public void twin(GameTestHelper h) {
         var p=pad(h);
