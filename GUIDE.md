@@ -1,11 +1,11 @@
-# AstraPlay 1.5.5
+# AstraPlay 1.6.0
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.5.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.6.0.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -135,7 +135,7 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 ## How the bots play
 
 * **Local** uses Java behavior rules, pathfinding and Minecraft's server ticks. Start with two or three helpers if you get lag. Try 12 chunks of render distance, 6 simulation distance and a 60 FPS cap. More groups and generated terrain cost more CPU and memory.
-* **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. The automatic summary omits chat, player names, world seed and exact coordinates. Only an explicit `/astra goal ai` adds your prompt text. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
+* **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. The automatic summary omits chat, player names, world seed and exact coordinates. In Astra groups, free-form goals and building requests include the text you enter. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
 * Auto workers hand over supplies, use different targets and guard the portal builder. Once the frame lights and the leader heads in, helpers use the whole doorway together. They walk to it and wait for the normal portal timer. Distance and terrain can stagger arrivals. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A blocked speedrunner tries a new approach after about 60 ticks of checking for progress. A teammate picking up items in **One inventory** leaves that timer running. Slow block breaks and active smelting still count as progress. Bots steer more smoothly on tight steps.
 * With 10 obsidian and flint and steel in **One inventory**, one builder gets priority to build the frame before anyone searches for lava. Otherwise runners can cast a frame at a large lava pool with water, support blocks and a dry bank, or mine obsidian with a diamond pick.
 * With structure generation enabled, the host uses Minecraft’s built-in structure search and the world seed to locate a Nether fortress. Nearby runners in the same group share the result. The mod keeps the seed out of the summary. If the search is unavailable or finds nothing, runners explore locally. A location gives them a direction, and terrain can still block the route.
@@ -174,17 +174,28 @@ To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using th
 
 ## Give a goal
 
-Start a group, then press **J → Goal** or type `/astra goal` and press Enter. Chat opens with the command filled in. Add one instruction and press Enter again. Press Tab for examples.
+Try a castle in a flat area of a private Survival world.
 
-- `/astra goal get 8 logs` asks the leader to collect eight more logs.
-- `/astra goal explore north` starts exploring north. Terrain can change the route.
-- `/astra goal status` checks progress. `/astra goal clear` cancels the order and resumes the selected mode.
+1. Start **Follow** with three helpers and **One inventory**, or enter `/astra follow 3 full`.
+2. Open **J → Inventory** and give them 42 ordinary oak logs for a quick start. They can also look for trees.
+3. Type **`/astra goal build me a castle`**. Check progress with `/astra goal status`. Use `/astra goal clear` to stop. Blocks already placed stay in the world.
 
-These prompts work locally. In a GPT-6.3 Astra group, `/astra goal ai focus on food while low on health` sends your words to the host’s Codex CLI for one strategy decision. It counts toward the group’s request limit. Leave private information out of the prompt.
+The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
+
+**Local** understands castles, towers, walls and simple house shells without an account. For a free-form request, start the group with **GPT-6.3 Astra** selected, then use **J → Goal**. Try `/astra goal work together on a wooden L shaped wall then guard me`. Astra can plan up to six supported actions and design custom layouts. Free-form requests in this mode send your words through the host’s signed-in Codex CLI and count toward the group's request limit. Keep private details out of prompts.
+
+### How the team builds
+
+- In Follow, Speedrun, Explore or Guard, the selected group shares one project. Workers in the same dimension reserve different blocks and can finish each other's placements. Extra hands wait for access when the work area is crowded. Helpers resume their jobs when the build ends. Manhunt and duels keep their game rules.
+- A plot needs level solid ground and a one-block border. The team checks nearby loaded areas and skips obstructed plots. It will not flatten a hill or clear a building for you. Give the workers space and stay nearby.
+- Supply ordinary planks or stone blocks in a shared pack, or give each builder supplies in separate mode. Without a material preference they use available planks or stone, then try to gather logs and craft planks. Say `build a stone tower` to limit them to stone materials. They need exposed rock or a supply of blocks, and wood for tools if they have no pick. Distant resources, obstructed routes and inaccessible high blocks can stop work.
+- Use **J → Pause** to hold work in place. Save and Quit preserves the current blueprint. The team checks placed blocks when it resumes. Later steps in an AI plan and pending prompts end on reload. The project stops after two minutes of play without a placement.
+- Use `/astra goal` or **J → Goal** to open chat with the command filled in. Press Tab for examples. In Astra groups, familiar movement, gathering and combat shortcuts still run locally. Free-form text and building requests go to the planner. Use `/astra goal ai` followed by text to explicitly request planning. If the service is unavailable, recognized building requests can still use the local pattern.
+- Each plan uses one request, with up to 240 characters of input. The planner can combine existing actions and design a structure from up to 24 filled boxes. A custom layout fits in 15 × 15 blocks, up to five blocks high and 420 blocks total. Each column needs continuous support from the ground. High sections need reachable steps. The mod checks the plan before using it. It cannot run scripts or arbitrary Minecraft commands. See **J → Activity → Astra plans** for decisions. Minecraft may keep commands in its history.
 
 ### What you can ask for
 
-Only the host can give orders. Select a group with **J → Groups**. In Speedrun, Follow, Explore and Guard, the leader handles your request while helpers keep their jobs. In **Play as me**, the order controls your character. Press a movement key to take over. Paused groups wait for **Resume**.
+Only the host can give orders. Select a group with **J → Groups**. In Speedrun, Follow, Explore and Guard, the leader handles individual goals and the team handles construction. In **Play as me**, the order controls your character. Press a movement key to take over. Paused groups wait for **Resume**.
 
 | Try this after `/astra goal` | What happens |
 | --- | --- |
@@ -195,8 +206,6 @@ Only the host can give orders. Select a group with **J → Groups**. In Speedrun
 | `balanced`, `rush`, `counter`, `flank`, `retreat` | Choose a combat stance. Duels accept stances, status and clear. |
 
 Orders for gathering and coordinates run for up to two minutes of play. Exploring, guarding and following run for 30 seconds. The leader then returns to the usual mode. These temporary tasks end on world reload or a change of leader. A valid new order replaces the previous one. An unrecognized request leaves it in place.
-
-Local recognizes one supported instruction at a time. The optional `ai` prefix accepts up to 240 characters for a strategy suggestion. Astra can choose existing speedrun priorities, directions or combat stances for the current mode. It cannot run arbitrary commands or add new actions. Minecraft may keep commands in its history.
 
 ## Optional chat shortcuts
 

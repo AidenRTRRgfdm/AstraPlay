@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.5.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.0.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,15 +37,17 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## Give a goal in 1.5.5
+## Team builds and AI requests in 1.6.0
 
-Start a group, then press **J → Goal** or type `/astra goal` and press Enter. Chat opens with the command filled in. Add one instruction and press Enter again. Press Tab for examples.
+Try a castle in a flat area of a private Survival world.
 
-- `/astra goal get 8 logs` asks the leader to collect eight more logs.
-- `/astra goal explore north` starts exploring north. Terrain can change the route.
-- `/astra goal status` checks progress. `/astra goal clear` cancels the order and resumes the selected mode.
+1. Start **Follow** with three helpers and **One inventory**, or enter `/astra follow 3 full`.
+2. Open **J → Inventory** and give them 42 ordinary oak logs for a quick start. They can also look for trees.
+3. Type **`/astra goal build me a castle`**. Check progress with `/astra goal status`. Use `/astra goal clear` to stop. Blocks already placed stay in the world.
 
-These prompts work locally. In a GPT-6.3 Astra group, `/astra goal ai focus on food while low on health` sends your words to the host’s Codex CLI for one strategy decision. It counts toward the group’s request limit. Leave private information out of the prompt.
+The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
+
+**Local** understands castles, towers, walls and simple house shells without an account. For a free-form request, start the group with **GPT-6.3 Astra** selected, then use **J → Goal**. Try `/astra goal work together on a wooden L shaped wall then guard me`. Astra can plan up to six supported actions and design custom layouts. Free-form requests in this mode send your words through the host’s signed-in Codex CLI and count toward the group's request limit. Keep private details out of prompts.
 
 ## Explore and speedruns
 
@@ -75,7 +77,7 @@ With commands enabled, type `/tp @a[tag=astraplay] @s` in chat to bring bots fro
 2. Enter `/model` in Codex to check whether [GPT-6.3 Astra is available on your account](https://learn.chatgpt.com/docs/models). Restart your launcher after installing the CLI.
 3. In Minecraft, select **J → GPT-6.3 Astra** before starting a group. Open **J → Activity → Astra plans** to see the decisions. The calls use temporary CLI sessions and do not create a sidebar chat.
 
-The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The automatic summary omits chat, player names, seed and exact coordinates. Only an explicit `/astra goal ai` adds your prompt text. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. The response can select an action from a fixed list. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
+The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The automatic summary omits chat, player names, seed and exact coordinates. In Astra groups, free-form goals and building requests include the text you enter. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. Astra can combine supported actions and design bounded layouts. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
 
 ## Multiplayer and skins
 

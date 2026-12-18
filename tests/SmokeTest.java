@@ -910,6 +910,131 @@ public class SmokeTest {
         h.succeed();
     }
 
+    @GameTest(maxTicks=1800,skyAccess=true)
+    public void teamWoodenWall(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-104);
+        var floor=BlockPos.betweenClosed(camp.offset(-14,-1,-14),camp.offset(14,-1,14));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var trees=new java.util.ArrayList<BlockPos>();
+        for(int dx:new int[]{-6,6})for(int dz:new int[]{0,6})for(int y=0;y<3;y++) {
+            var log=camp.offset(dx,y,dz);
+            trees.add(log);
+            world.setBlock(log,Blocks.OAK_LOG.defaultBlockState(),18);
+        }
+        var host=huntRunner(world,"WallHost",Vec3.atBottomCenterOf(camp));
+        var game=Session.start(90,host,Session.Mode.FOLLOW,false,false,null);
+        game.keepOnClose();
+        var area=new net.minecraft.world.phys.AABB(camp).inflate(14,4,14);
+        java.util.function.Supplier<java.util.List<net.minecraft.world.entity.item.ItemEntity>> drops=()->
+                world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,area,e->
+                        e.isAlive() && (e.getItem().is(Items.OAK_LOG) || e.getItem().is(Items.OAK_PLANKS)));
+        Runnable close=()->{
+            game.close();host.getTextFilter().leave();
+            drops.get().forEach(e->e.discard());
+            for(var p:trees)world.setBlock(p,Blocks.AIR.defaultBlockState(),18);
+            for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+        };
+        try {
+            for(int i=0;i<2;i++)if(!game.team.add(Crew.Job.AUTO))h.fail("Missing wall helper");
+            game.supplies.set(SupplyLink.Mode.FULL);
+            if(game.actors().stream().anyMatch(bot->!bot.getInventory().isEmpty()))
+                h.fail("Builders must start with empty packs");
+            if(!game.prompt("build a small wooden wall") || game.project==null ||
+                    game.project.plan.kind!=Blueprint.Kind.WALL || game.project.plan.material!=Blueprint.Material.WOOD ||
+                    game.project.plan.blocks.size()!=13)h.fail("Missing five-wide wooden wall");
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        var project=game.project;
+        var expected=project.plan.blocks.stream().map(project.origin::offset).toList();
+        var inv=game.first.bag.inv;
+        Runnable cleanup=()->{
+            for(var p:expected)if(world.getBlockState(p).is(Blocks.OAK_PLANKS))
+                world.setBlock(p,Blocks.AIR.defaultBlockState(),18);
+            close.run();
+        };
+        Runnable debug=()->System.out.println("WOOD WALL "+h.getTick()+" "+project.debug()+
+                " lead="+game.a.blockPosition()+" "+game.first.action+" team="+game.team.lines()+
+                " logs="+inv.countItem(Items.OAK_LOG)+" planks="+inv.countItem(Items.OAK_PLANKS));
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            try {
+                if(h.getTick()%300==0)debug.run();
+                if(!game.tick() || h.getTick()>=1790)h.fail("Wood harvest or wall building stalled");
+                if(game.project!=null)return;
+                for(var p:expected)if(!world.getBlockState(p).is(Blocks.OAK_PLANKS))
+                    h.fail("Missing crafted plank at "+p.subtract(project.origin));
+                long harvested=trees.stream().filter(p->world.getBlockState(p).isAir()).count();
+                int wood=expected.size()+inv.countItem(Items.OAK_PLANKS)+4*inv.countItem(Items.OAK_LOG);
+                for(var e:drops.get())wood+=e.getItem().getCount()*(e.getItem().is(Items.OAK_LOG)?4:1);
+                if(harvested<4 || wood>harvested*4)
+                    h.fail("Produced "+wood+" planks worth of wood from "+harvested+" logs");
+                System.out.println("WOOD WALL PASS "+harvested+" logs harvested and "+expected.size()+
+                        " planks placed from empty packs in "+h.getTick()+" ticks");
+            }catch(RuntimeException|Error e){debug.run();cleanup.run();throw e;}
+            cleanup.run();
+            h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=2600,skyAccess=true)
+    public void teamCastle(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-75);
+        var floor=BlockPos.betweenClosed(camp.offset(-20,-1,-20),camp.offset(20,-1,20));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"CastleHost",Vec3.atBottomCenterOf(camp));
+        var game=Session.start(91,host,Session.Mode.FOLLOW,false,false,null);
+        game.keepOnClose();
+        var request="build me a castle";
+        var plan=Blueprint.parse(request);
+        Runnable close=()->{
+            game.close();host.getTextFilter().leave();
+            for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+        };
+        try {
+            for(int i=0;i<3;i++)if(!game.team.add(Crew.Job.AUTO))h.fail("No room for castle helper");
+            game.supplies.set(SupplyLink.Mode.FULL);
+            for(int i=0;i<3;i++)game.first.bag.give(new ItemStack(Items.OAK_PLANKS,64));
+            if(game.first.bag.inv.countItem(Items.OAK_PLANKS)!=192)h.fail("Wrong starting wood supply");
+            if(plan==null || plan.kind!=Blueprint.Kind.CASTLE || plan.width!=11 || plan.depth!=11 ||
+                    plan.blocks.size()!=165 || !game.prompt(request) || game.project==null)
+                h.fail("Expected the default castle plan on a clear pad");
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        var project=game.project;
+        var expected=plan.blocks.stream().map(project.origin::offset).toList();
+        Runnable cleanup=()->{
+            for(var p:expected)if(world.getBlockState(p).is(Blocks.OAK_PLANKS))
+                world.setBlock(p,Blocks.AIR.defaultBlockState(),18);
+            close.run();
+        };
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            try {
+                if(h.getTick()%300==0)System.out.println("CASTLE "+h.getTick()+" "+project.label()+" "+project.debug());
+                if(!game.tick() || h.getTick()>=2590)h.fail("Castle stalled or session ended");
+                if(game.project!=null){
+                    if(h.getTick()==10 && (!game.prompt("status") || game.prompt("do not build a castle") ||
+                            game.project!=project))h.fail("Status or invalid prompt interrupted the team");
+                    return;
+                }
+                for(var p:expected)if(!world.getBlockState(p).is(Blocks.OAK_PLANKS))
+                    h.fail("Missing castle block at "+p.subtract(project.origin));
+                int left=game.first.bag.inv.countItem(Items.OAK_PLANKS);
+                if(left!=192-expected.size())h.fail("Wrong castle cost, "+left+" planks left");
+                if(project.builders()<2 || game.actors().size()!=4)h.fail("The team did not build together");
+                if(!game.prompt("clear") || game.project!=null || game.mode!=Session.Mode.FOLLOW)
+                    h.fail("Cannot clear goal and return to Follow");
+            }catch(RuntimeException|Error e){
+                System.out.println("CASTLE FAIL "+h.getTick()+" "+project.label()+" "+project.debug());
+                cleanup.run();throw e;
+            }
+            System.out.println("CASTLE PASS "+project.builders()+" builders placed "+expected.size()+
+                    " real blocks in "+h.getTick()+" ticks");
+            cleanup.run();
+            h.succeed();
+        });
+    }
+
     @GameTest(maxTicks=260,skyAccess=true)
     public void promptGoals(GameTestHelper h){
         var world=h.getLevel();

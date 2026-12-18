@@ -128,10 +128,59 @@ public final class PlatformCheck {
         for(String bad:List.of("","  ","do not mine iron","don't get 3 logs","mine iron and get wood",
                 "scout then defend","go north or south","/kill @a","get wood; /kill @a","get\nwood",
                 "get 0 logs","mine -3 iron","get 65 logs","mine 2.5 diamonds","get 99999999999 stone",
-                "mine food","chop down iron","get oak logs","build a castle","go to 1 2","go to 1 2 3 4",
+                "mine food","chop down iron","get oak logs","go to 1 2","go to 1 2 3 4",
                 "go to ~ ~ ~","go to 1 2.5 3","go to -30000000 64 0","go to 0 0 30000000",
                 "go to 0 2032 0","go to 0 -2033 0","go to 999999999999 0 0"," ".repeat(256)+"scout"))
             check(GoalPrompt.parse(bad)==null,"invalid goal accepted: "+bad);
+    }
+    private static void goalPlans(){
+        var local=Blueprint.parse("build me a castle");
+        check(local!=null && local.kind==Blueprint.Kind.CASTLE,"local castle request");
+        check(Blueprint.parse("don't build me a castle")==null,"no negated castle");
+        check(Blueprint.parse("build a castle then follow me")==null,"keep compound build instructions intact");
+        String logs="""
+            {"action":"WOOD","args":[8],"material":"ANY","boxes":[]}
+            """.strip();
+        String castle="""
+            {"action":"CASTLE","args":[],"material":"STONE","boxes":[]}
+            """.strip();
+        String custom="""
+            {"action":"CUSTOM","args":[],"material":"WOOD","boxes":[[0,0,0,4,1,0],[0,0,1,0,1,4]]}
+            """.strip();
+        String sequence="{\"steps\":["+logs+","+castle+","+custom+"]}";
+        var steps=GoalPlan.parse(sequence).steps;
+        check(steps.size()==3 && steps.get(0).goal().equals(GoalPrompt.parse("get 8 logs")),"typed first step");
+        var fort=steps.get(1).build();
+        check(fort.kind==Blueprint.Kind.CASTLE && fort.material==Blueprint.Material.STONE &&
+                fort.blocks.equals(local.blocks),"planner uses the castle preset");
+        var corner=steps.get(2).build();
+        check(corner.kind==Blueprint.Kind.CUSTOM && corner.material==Blueprint.Material.WOOD &&
+                corner.blocks.size()==18 && corner.width==5 && corner.depth==5,"custom corner wall");
+        check(GoalPlan.parse("{\"steps\":[]}").steps.isEmpty(),"planner can decline unsupported actions");
+        for(String bad:List.of(
+                "{}",sequence+" true",sequence.replace("steps","actions"),
+                sequence.replace("WOOD","/kill @a"),sequence.replace("WOOD","CLEAR"),
+                sequence.replace("[8]","[8,1]"),sequence.replace("[8]","[\"8\"]"),
+                sequence.replace("[8]","[8.5]"),sequence.replace("[8]","[65]"),
+                sequence.replace("ANY","STONE"),sequence.replace("ANY","LAVA"),
+                sequence.replace("CASTLE","GO"),sequence.replace("CASTLE","COMMAND"),
+                sequence.replace("\"action\":","\"action\":\"SCOUT\",\"action\":"),
+                sequence.replace("\"args\":","\"command\":\"hello\",\"args\":"),
+                sequence.replace("4,1,0","15,1,0"),sequence.replace("4,1,0","4,5,0"),
+                sequence.replace("[0,0,0,4","[0,1,0,4"),sequence.replace("4,1,0","4,1"),
+                sequence.replace("4,1,0","14,4,14"),sequence.replace("0,1,4","0,1,4,1"),
+                "{\"steps\":["+(logs+",").repeat(6)+logs+"]}",sequence+" ".repeat(GoalPlan.MAX_BYTES))){
+            try{GoalPlan.parse(bad);throw new AssertionError("unsafe goal accepted");}
+            catch(IllegalArgumentException expected){}
+        }
+        try(var pilot=new Pilot(false)){
+            check(pilot.requestGoal("Build a wall and a tower")==null && pilot.hasGoal(),"queued host plan");
+            check(pilot.requestGoal("bad\ntext")!=null && pilot.hasGoal(),"invalid replacement");
+            pilot.clearGoal();
+            check(!pilot.hasGoal() && pilot.takePlan()==null && pilot.goalError().isEmpty(),"clear queued plan");
+            pilot.restoreCalls(Pilot.RUN_LIMIT);
+            check(pilot.requestGoal("build a castle")!=null && !pilot.hasGoal(),"plan respects session limit");
+        }
     }
     private static void cli(Path root)throws Exception{
         if(!"true".equals(System.getenv("ASTRAPLAY_TEST_CLI")))return;
@@ -157,6 +206,7 @@ public final class PlatformCheck {
             profiles();
             plans();
             goals();
+            goalPlans();
             cli(temp);
             System.out.println("Platform checks passed on "+System.getProperty("os.name")+" / "+System.getProperty("os.arch"));
         } finally{
