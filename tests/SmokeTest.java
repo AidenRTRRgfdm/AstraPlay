@@ -17,6 +17,59 @@ import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Runs against Minecraft using Fabric GameTest in an isolated world. */
 public class SmokeTest {
+    @GameTest(maxTicks=300,skyAccess=true)
+    public void smeltHandoff(GameTestHelper h) {
+        var level=h.getLevel();
+        var camp=pad(h,144).offset(3,0,3);
+        var host=huntRunner(level,"BatchHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(94,host,Session.Mode.RUN,false,false,null);
+        if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("Second runner not ready");
+        game.supplies.set(SupplyLink.Mode.FULL);
+        game.keepOnClose();
+        var a=game.runner;
+        var b=new Runner(new Worker(game.team.avatars().getFirst()));
+        b.bag.link=game.supplies;
+        for (var r : java.util.List.of(a,b)) {
+            var pos=r==a?camp.west():camp.east();
+            r.bot.snapTo(Vec3.atBottomCenterOf(pos),0,0);
+            r.bot.connection.resetPosition();r.bot.setOnGround(true);
+            var station=pos.south(2);
+            level.setBlockAndUpdate(station,Blocks.FURNACE.defaultBlockState());
+            r.fire.stations[0]=station;
+        }
+        a.bag.give(new ItemStack(Items.RAW_IRON,2));
+        a.bag.give(new ItemStack(Items.COAL,2));
+        a.fire.start(1);
+        b.fire.start(1);
+        if(!a.fire.busy() || b.fire.busy() || b.bag.count(Items.RAW_IRON)!=1)
+            h.fail("Initial shared job not exclusive");
+        // Hold the first runner for 50 ticks while the furnace continues cooking.
+        h.onEachTick(()->{
+            long t=h.getTick();
+            if(t<50)return;
+            if(t==50){
+                b.bot.snapTo(Vec3.atBottomCenterOf(camp.east(23)),0,0);
+                if(game.supplies.claimSmelt(b.bot,b.fire))h.fail("Distant worker stole a running batch");
+                b.bot.snapTo(Vec3.atBottomCenterOf(camp.east()),0,0);
+                b.bot.connection.resetPosition();b.bot.setOnGround(true);
+                b.fire.start(1);
+                if(!b.fire.busy() || a.fire.busy() || !camp.west().south(2).equals(b.fire.stations[0]))
+                    h.fail("Second worker did not take over exclusively");
+            }
+            if(b.fire.busy())b.fire.advance();
+            if(t>50 && a.fire.busy())a.fire.advance();
+            if(t==270){
+                try(game){
+                    int ore=a.bag.count(Items.RAW_IRON),coal=a.bag.count(Items.COAL),finished=a.bag.count(Items.IRON_INGOT);
+                    if(ore+finished!=2)h.fail("Lost or duplicated iron");
+                    if(finished!=1 || coal!=1)h.fail("Extra batch after takeover");
+                    System.out.println("HANDOFF PASS target=1 raw="+ore+" coal="+coal+" finished="+finished);
+                }finally{host.getTextFilter().leave();}
+                h.succeed();
+            }
+        });
+    }
+
     @GameTest(maxTicks=200,skyAccess=true)
     public void swimOut(GameTestHelper h){
         var world=h.getLevel();

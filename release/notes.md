@@ -1,14 +1,10 @@
 **Minecraft Java 1.21.11 · Fabric Loader 0.18.4+ · Fabric API · Java 21**
 
-Use **Save and Quit** before updating. Close Minecraft, remove the old AstraPlay JAR from your profile’s mods folder and add **AstraPlay-1.21.11-1.5.0.jar**.
+Use **Save and Quit** before updating. Close Minecraft, remove the old AstraPlay JAR from your profile’s mods folder and add **AstraPlay-1.21.11-1.5.1.jar**.
 
-### What changes in 1.5.0
+### Furnace fix in 1.5.1
 
-- Bots automatically swim up for air and look for a bank they can climb.
-- Miners can choose an Efficiency V iron pick for faster digging and switch to diamond for obsidian. They smelt Silk Touch iron ore and can craft a backup pick for cobblestone.
-- Runners try to keep two slots free. Obsidian, blaze rods, powder, pearls and eyes get priority. Bots can drop extra logs. As a last resort, a pearl or eye can replace spare rods or powder if at least 32 of that item remain.
-- With 10 obsidian and flint and steel in the shared pack, one bot builds the portal before the team looks for lava. Runners can dig stairs into the fortress before chasing distant blazes. At 13 Eyes of Ender they head back.
-- Bots get temporary protection from shoving during crossings. They share a bridge off the End platform using their own blocks, including Nether bricks. While waiting for the dragon to perch, they spread out and can gather a small reserve of End stone when they have no shot.
+With **One inventory**, two runners could spend twice the ore and fuel for a single ingot when one got interrupted. A teammate can now finish the original batch if every furnace in it is loaded and within 18 blocks in the same dimension. The first runner steps aside after the handoff.
 
 ### Save your team between sessions
 
@@ -22,4 +18,4 @@ Host your own Survival world with PvP enabled. Press **J → Enable for this wor
 
 **Local** runs without a Codex account. Optional **GPT-6.3 Astra** uses the host's own sign-in. See **J → Activity → Astra plans** for its decisions.
 
-[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.0/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.0/CHANGELOG.md)
+[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.1/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.1/CHANGELOG.md)

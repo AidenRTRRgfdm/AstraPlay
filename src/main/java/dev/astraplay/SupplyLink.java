@@ -63,12 +63,23 @@ final class SupplyLink {
     // Short lease for a shared furnace job. A fallen or reassigned worker
     // cannot hold up the team, and separate inventories stay independent.
     private ServerPlayer smelter;
+    private Smelting batch;
     private int smeltUntil;
-    boolean claimSmelt(ServerPlayer bot) {
+    // Jobs load before the shared pack. Reserve a restored batch for its worker.
+    void restoreSmelt(ServerPlayer bot,Smelting job){
+        if(full==null && batch==null && bot instanceof Avatar){
+            smelter=bot;batch=job;smeltUntil=bot.level().getServer().getTickCount()+45;
+        }
+    }
+    boolean claimSmelt(ServerPlayer bot,Smelting job) {
         if(full==null || !includes(bot))return true;
         int now=bot.level().getServer().getTickCount();
         if(smelter!=null && smelter!=bot && now<smeltUntil && smelter.isAlive() && !smelter.isRemoved())return false;
-        smelter=bot;smeltUntil=now+45;return true;
+        // Give a nearby runner the first chance, even if a distant runner ticks first.
+        // A missing or unreachable furnace must not hold the group indefinitely.
+        if(batch!=null && batch!=job && batch.busy() &&
+                (job.busy() || !job.takeOver(batch)) && now<smeltUntil+40)return false;
+        smelter=bot;batch=job;smeltUntil=now+45;return true;
     }
     boolean running(){return group.runner!=null;}
     boolean active(){return mode!=Mode.OFF;}
@@ -109,6 +120,7 @@ final class SupplyLink {
             }
         }
         // Loading must not reset work or paths via the live link-switch menu.
+        if(full==null){smelter=null;batch=null;smeltUntil=0;}
         mode=saved;dirty();
     }
     void set(Mode value) {
@@ -134,6 +146,7 @@ final class SupplyLink {
             } else {
                 full.unlink(group.a);full=null;
             }
+            smelter=null;batch=null;smeltUntil=0;
             group.afterPack();
         }
         mode=value;dirty();
