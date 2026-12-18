@@ -299,7 +299,7 @@ final class Session implements AutoCloseable {
     private boolean build(Blueprint plan) {
         if(team==null)return reject("Use Follow or Speedrun for a team build. A duel or hunt must keep its rules.");
         var found=BuildProject.find(this,plan);
-        if(found==null)return reject("No clear plot nearby. Try flat ground with "+(plan.width+2)+" × "+(plan.depth+2)+" empty spaces and six blocks of headroom.");
+        if(found==null)return reject("No clear plot nearby. Try flat ground with "+(plan.width+2)+" × "+(plan.depth+2)+" empty spaces and "+Math.max(6,plan.height+1)+" blocks of headroom.");
         resetOrder(true);
         first.reset();team.afterPack();
         project=found;
@@ -319,7 +319,9 @@ final class Session implements AutoCloseable {
         if(preset!=null && team==null)return reject("Start a Follow or Speedrun group to build together.");
         if(pilot==null) {
             if(preset!=null)return build(preset);
-            return reject("Local accepts one supported goal like build me a castle. Use GPT-6.3 Astra for free-form plans.");
+            var local=GoalPlan.local(line);
+            if(local!=null)return startPlan(local,"Local");
+            return reject("Try build me a castle then guard me. Use GPT-6.3 Astra for free-form plans.");
         }
         String error=pilot.requestGoal(line);
         if(error!=null){
@@ -343,9 +345,12 @@ final class Session implements AutoCloseable {
             else message(why+". Try another goal.");
             return;
         }
+        startPlan(reply,"Astra");
+    }
+    private boolean startPlan(GoalPlan reply,String source) {
         for(var step:reply.steps) {
             if(step.build()!=null) {
-                if(team==null){message("Use Follow or Speedrun for a team build.");return;}
+                if(team==null)return reject("Use Follow or Speedrun for a team build.");
             } else {
                 boolean valid=switch(step.goal().kind()) {
                     case PROGRESS -> runner!=null;
@@ -353,24 +358,29 @@ final class Session implements AutoCloseable {
                     case CLEAR,STATUS -> false;
                     default -> team!=null;
                 };
-                if(!valid){message("This plan needs another game mode.");return;}
+                if(!valid)return reject("This plan needs another game mode.");
             }
         }
-        var summary=reply.steps.stream().map(step->step.build()!=null?step.build().kind.name():step.goal().kind().name())
+        var summary=reply.steps.stream().limit(8).map(step->step.build()!=null?step.build().kind.name():step.goal().kind().name())
             .collect(java.util.stream.Collectors.joining(" → ")).toLowerCase(Locale.ROOT);
-        AstraPlay.plan("Plan • "+summary);
-        message("Astra plan • "+summary);
-        runStep(reply.steps);
+        if(reply.steps.size()>8)summary+=" … ("+reply.steps.size()+" steps)";
+        if(pilot!=null)AstraPlay.plan("Plan • "+summary);
+        message(source+" plan • "+summary);
+        return runStep(reply.steps);
     }
-    private void runStep(java.util.List<GoalPlan.Step> steps) {
+    private boolean runStep(java.util.List<GoalPlan.Step> steps) {
         var next=steps.getFirst();
-        if(next.build()!=null?build(next.build()):action(next.goal(),""))
-            remaining=java.util.List.copyOf(steps.subList(1,steps.size()));
-        else remaining=java.util.List.of();
+        boolean ok=next.build()!=null?build(next.build()):action(next.goal(),"");
+        // The list is immutable. Advance one slot without copying the entire
+        // tail every tick. Failure of a later step ends that sequence.
+        if(ok)remaining=steps.size()==1?java.util.List.of():steps.subList(1,steps.size());
+        else if(steps==remaining)remaining=java.util.List.of();
+        return ok;
     }
     private boolean action(GoalPrompt g,String line) {
         switch(g.kind()) {
-            case STATUS -> {message(label()+" • "+brain()+" • "+activity());return true;}
+            case STATUS -> {message(label()+" • "+brain()+" • "+activity()+
+                (remaining.isEmpty()?"":" • "+remaining.size()+" more steps"));return true;}
             case CLEAR -> {resetOrder(true);message("Goal cleared • "+label());return true;}
             case RUSH,COUNTER,FLANK,BALANCED,RETREAT -> {tactic(Combat.Stance.valueOf(g.kind().name()));return true;}
             default -> {}

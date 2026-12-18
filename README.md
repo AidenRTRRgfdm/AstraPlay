@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.0.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.1.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,7 +37,7 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## Team builds and AI requests in 1.6.0
+## Larger builds and longer plans in 1.6.1
 
 Try a castle in a flat area of a private Survival world.
 
@@ -47,7 +47,11 @@ Try a castle in a flat area of a private Survival world.
 
 The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
 
-**Local** understands castles, towers, walls and simple house shells without an account. For a free-form request, start the group with **GPT-6.3 Astra** selected, then use **J → Goal**. Try `/astra goal work together on a wooden L shaped wall then guard me`. Astra can plan up to six supported actions and design custom layouts. Free-form requests in this mode send your words through the host’s signed-in Codex CLI and count toward the group's request limit. Keep private details out of prompts.
+Try `/astra goal build me a huge stone castle` for a 41 × 41 castle. Leave 43 × 43 flat blocks clear. It takes 472 blocks, so eight stacks of stone bricks cover the full build. To choose your own width, try `/astra goal build a 25x25 castle`.
+
+**Local** understands castles, towers, walls, platforms and simple house shells without an account. Join supported actions with `then`. For example, `/astra goal build a 22x20 stone platform then guard me` uses 440 blocks and puts the leader on guard duty when the team finishes.
+
+**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builders need solid support, enough supplies and a way to reach each placement. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
 
 ## Explore and speedruns
 

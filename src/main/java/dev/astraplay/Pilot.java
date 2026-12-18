@@ -285,7 +285,7 @@ final class Pilot implements AutoCloseable {
             if(closed || abandoned) {proc.destroyForcibly();return Answer.failure("cancelled");}
             String instructions=requested?GoalPlan.INSTRUCTION:INSTRUCTION;
             try(var stream=proc.getOutputStream()) {stream.write((instructions+state+"\n").getBytes(StandardCharsets.UTF_8));}
-            if(!proc.waitFor(35,TimeUnit.SECONDS))return Answer.failure("Astra timed out");
+            if(!proc.waitFor(requested?90:35,TimeUnit.SECONDS))return Answer.failure("Astra timed out");
             if(proc.exitValue()!=0 || !Files.isRegularFile(reply))return Answer.failure(requested?"Codex error":diagnose(errors));
             if(Files.size(reply)>(requested?GoalPlan.MAX_BYTES:2048))return Answer.failure("invalid reply");
             try {
