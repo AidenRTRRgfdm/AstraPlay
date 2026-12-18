@@ -1,5 +1,11 @@
 # AstraPlay releases
 
+## 1.5.3 · Minecraft Java 1.21.11
+
+- Runners heading to a distant stronghold now aim for nearby steps in separate lanes. At a tight crossing, teammates briefly stop pushing each other.
+- If a wall blocks the way, runners can dig through natural terrain. At a short gap, one runner can build a bridge when the far landing is safe and the team has enough blocks.
+- Nearby runners can share a stronghold search. They save the destination and check the terrain again when you reload the world.
+
 ## 1.5.2 · Minecraft Java 1.21.11
 
 - When a large group runs out of time in a tick, the first helper kept waiting gets the next turn.

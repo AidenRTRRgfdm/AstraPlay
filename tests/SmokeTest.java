@@ -909,6 +909,45 @@ public class SmokeTest {
         h.succeed();
     }
 
+    @GameTest(maxTicks=300,skyAccess=true)
+    public void strongholdBridge(GameTestHelper h) {
+        var world=h.getLevel();
+        if(world.dimension()!=net.minecraft.world.level.Level.OVERWORLD)h.fail("Expected Overworld bridge test");
+        var start=h.absolutePos(new BlockPos(1,178,1));
+        var goal=start.east(4);
+        world.setBlockAndUpdate(start.below(),Blocks.STONE.defaultBlockState());
+        world.setBlockAndUpdate(goal.below(),Blocks.STONE.defaultBlockState());
+        var bot=new Avatar(world,"GapRunner",Vec3.atBottomCenterOf(start),false);
+        bot.join();bot.setOnGround(true);
+        bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,320,9));
+        bot.getInventory().setItem(0,new ItemStack(Items.NETHER_BRICKS,4));
+        var w=new Worker(bot);
+        int[] settled={0};
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            // Let vanilla resolve ground contact after the spawn tick.
+            if(h.getTick()<3)return;
+            try {
+                w.begin();
+                if(!bot.isAlive() || bot.getY()<start.getY()-.1 || h.getTick()>280)
+                    h.fail("Stronghold bridge fell or stalled at "+bot.position()+" with "+w.bag.count(Items.NETHER_BRICKS)+" bricks");
+                if(settled[0]==0) {
+                    if(!w.bridge.busy() && w.bridge.tryCross(goal))h.fail("Ordinary Overworld travel started a bridge");
+                    if(!w.bridge.tryStronghold(goal))h.fail("Stronghold bridge refused the gap at "+bot.position()+
+                            " grounded="+bot.onGround()+" bricks="+w.bag.count(Items.NETHER_BRICKS)+" action="+w.action);
+                    if(w.bridge.busy())return;
+                }
+                if(!bot.onGround() || !bot.blockPosition().equals(goal))h.fail("Missed the far landing at "+bot.position());
+                if(++settled[0]<8)return;
+                for(int i=1;i<=3;i++)if(!world.getBlockState(start.east(i).below()).is(Blocks.NETHER_BRICKS))
+                    h.fail("Missing bridge block "+i);
+                if(w.bag.count(Items.NETHER_BRICKS)!=1)h.fail("Expected exactly three bricks spent in Survival");
+            }catch(RuntimeException|Error e){bot.retire();throw e;}
+            System.out.println("STRONGHOLD BRIDGE PASS Speed X placed three Nether bricks and landed after "+h.getTick()+" ticks");
+            bot.retire();h.succeed();
+        });
+    }
+
     @GameTest(maxTicks=90,skyAccess=true)
     public void fortressLoot(GameTestHelper h) {
         var world=h.getLevel();
@@ -1264,6 +1303,93 @@ public class SmokeTest {
                 h.fail("Slow obsidian break interrupted or skipped after "+h.getTick()+" ticks");
             System.out.println("SLOW MINING PASS uninterrupted obsidian break in "+h.getTick()+" ticks");
             h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=350,skyAccess=true)
+    public void strongholdWall(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=pad(h,240).offset(3,0,3);
+        // Absolute depth matters. The far structure is outside loaded chunks.
+        var start=camp.south(12).atY(Math.max(world.getMinY()+8,-36));
+        var route=start.east(2200);
+        // A sealed, one-wide passage. Only the two columns of deepslate can break.
+        for(int x=-1;x<=16;x++)for(int z=-1;z<=1;z++)for(int y=-1;y<=3;y++){
+            boolean shell=x==-1 || x==16 || z!=0 || y==-1 || y==3;
+            var block=shell?Blocks.BEDROCK:x==3 || x==4?Blocks.DEEPSLATE:Blocks.AIR;
+            world.setBlock(start.offset(x,y,z),block.defaultBlockState(),18);
+        }
+        var host=huntRunner(world,"RidgeHost",Vec3.atBottomCenterOf(camp.north(3)));
+        var game=Session.start(99,host,Session.Mode.RUN,false,false,null);
+        var runners=new java.util.ArrayList<Runner>();
+        Runnable close=()->{
+            for(var r:runners)r.w.hands.stop();
+            game.close();host.getTextFilter().leave();
+        };
+        try {
+            for(int i=0;i<3;i++)if(!game.team.add(Crew.Job.SPEEDRUNNER))h.fail("Could not assemble route team");
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.keepOnClose();
+            game.first.bag.inv.setItem(0,boostedIronPick(world));
+            game.first.bag.inv.setItem(1,new ItemStack(Items.BOW));
+            game.first.bag.inv.setItem(2,new ItemStack(Items.ARROW,48));
+            game.first.bag.inv.setItem(3,new ItemStack(Items.ENDER_EYE,12));
+            var trip=new net.minecraft.nbt.CompoundTag();
+            trip.putBoolean("Returned",true);
+            TaskState.put(trip,"Route",route);
+            for(var bot:game.actors()){
+                bot.snapTo(Vec3.atBottomCenterOf(start),0,0);
+                bot.connection.resetPosition();bot.setOnGround(true);
+                bot.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED,300,9));
+                var r=bot==game.a?game.runner:new Runner(new Worker(bot));
+                r.w.join(game.team);r.bag.link=game.supplies;
+                r.bag.inv.setSelectedSlot(0);
+                if(!bot.getMainHandItem().is(Items.IRON_PICKAXE))h.fail("Runner missing the shared enchanted pick");
+                r.trip.loadTask(trip);runners.add(r);
+            }
+            if(runners.size()!=4)h.fail("Missing runners");
+        }catch(RuntimeException|Error e){close.run();throw e;}
+        int[] clear={0};
+        h.onEachTick(()->{
+            if(game.a.isRemoved())return;
+            try {
+                boolean beyond=true;
+                for(var r:runners){
+                    r.tick();
+                    if(!r.bot.isAlive() || r.bot.getY()<start.getY()-.1)h.fail("Lost runner at "+r.bot.position());
+                    if(r.bot.getX()<start.getX()+6 || r.best<14)beyond=false;
+                }
+                clear[0]=beyond?clear[0]+1:0;
+                if(h.getTick()>=320)h.fail("Stronghold team stuck "+runners.stream().map(r->
+                        r.bot.blockPosition().subtract(start).toShortString()+" "+r.w.action).toList());
+                if(clear[0]<8)return;
+                if(runners.stream().mapToInt(r->r.w.hands.mined).sum()<4)h.fail("Bypassed the sealed ridge");
+            }catch(RuntimeException|Error e){close.run();throw e;}
+            close.run();
+            System.out.println("STRONGHOLD WALL PASS four stacked Speed X runners mined through deepslate in "+h.getTick()+" ticks");
+            h.succeed();
+        });
+    }
+
+    @GameTest(maxTicks=200,skyAccess=true)
+    public void strongholdShelf(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=h.absolutePos(new BlockPos(1,3,1)).atY(world.getMinY()+16);
+        for(int x=-1;x<=35;x++)for(int y=-1;y<=3;y++)for(int z=-1;z<=1;z++)
+            world.setBlock(start.offset(x,y,z),(y==-1?Blocks.DEEPSLATE:Blocks.AIR).defaultBlockState(),18);
+        var bot=new Avatar(world,"ShelfRunner",Vec3.atBottomCenterOf(start),false);
+        bot.join();
+        var w=new Worker(bot);
+        var journey=new StrongholdTravel();
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            w.begin();journey.tick(w,start.east(2200));
+            if(h.getTick()>=180 || bot.getY()<start.getY()-.1 || w.hands.mined>0){
+                bot.retire();h.fail("Stopped on an open shelf or mined a safe floor");return;
+            }
+            if(bot.getX()<start.getX()+28)return;
+            System.out.println("STRONGHOLD SHELF PASS advanced across three cave waypoints in "+h.getTick()+" ticks");
+            bot.retire();h.succeed();
         });
     }
 }

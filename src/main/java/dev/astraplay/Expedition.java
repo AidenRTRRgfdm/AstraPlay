@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.StructureTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -31,6 +30,7 @@ final class Expedition {
     private final DragonBattle dragon;
     private BlockPos portal,netherHome,route,frame,destination,water,fluid,crust,fort,spawner;
     private FortressRoute fortresses;
+    private final StrongholdTravel journey=new StrongholdTravel();
     private BlockPos fortressGoal,approach;
     private int fortressRetry,changeApproach;
     private PortalBuilder build;
@@ -242,6 +242,7 @@ final class Expedition {
         build=null;cast=null;bank=null;pools.clear();poolAt=0;
         nearby.clear();farther.clear();springs.clear();w.nav.reset();
         route=frame=portal=destination=water=fluid=crust=null;
+        journey.clear();
         fort=spawner=fortressGoal=approach=null;fortressRetry=changeApproach=0;
         scanAfter=searchAt=cool=0;searchPortal=true;enterTime=a.tickCount;
         returnForEyes=false;exit=null;doorway=nearbyDoorway();safeBank=null;
@@ -259,6 +260,7 @@ final class Expedition {
     }
 
     void retry() {
+        journey.retry();
         if(water!=null)springs.skip(water);
         if(fluid!=null)springs.skip(fluid);
         fluid=water=null;
@@ -272,7 +274,7 @@ final class Expedition {
 
     boolean dodge(){return a.level().dimension()==Level.END && dragon.evade();}
     boolean inFinalApproach() {
-        return returned || bag.count(Items.ENDER_EYE)>=12 || frame!=null || destination!=null;
+        return returned || route!=null || bag.count(Items.ENDER_EYE)>=12 || frame!=null || destination!=null;
     }
 
     void tick() {
@@ -697,14 +699,16 @@ final class Expedition {
         if(frame!=null && world.isLoaded(frame) && world.getBlockState(frame).is(Blocks.END_PORTAL_FRAME)) {
             activate(frame);return;
         }
-        if (a.tickCount>=searchAt) {
+        if (a.tickCount>=searchAt && (route==null || route.atY(a.blockPosition().getY()).distSqr(a.blockPosition())<160*160)) {
             frame=nearby.seek(Find.END_FRAME,55,75);
             if(nearby.done) {nearby.clear();searchAt=a.tickCount+95;}
             if(frame!=null) {activate(frame);return;}
         }
         if(route==null && a.tickCount>=locateRetry && bag.count(Items.ENDER_EYE)>=12) {
-            if(bag.count(Items.ENDER_EYE)>12) use(Items.ENDER_EYE,a.getEyePosition().add(0,5,2));
-            route=world.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED,a.blockPosition(),100,false);
+            var search=bag.link==null?new StrongholdTravel.Search():bag.link.strongholds;
+            route=search.locate(world,a.blockPosition(),()->{
+                if(bag.count(Items.ENDER_EYE)>12)use(Items.ENDER_EYE,a.getEyePosition().add(0,5,2));
+            });
             locateRetry=a.tickCount+1200;
         }
         if(route==null) {w.action="Searching for a stronghold";w.explore();return;}
@@ -712,10 +716,8 @@ final class Expedition {
         w.action="Travelling to stronghold";
         int x=route.getX(),z=route.getZ();
         double dx=x-a.getX(),dz=z-a.getZ(),dist=Math.sqrt(dx*dx+dz*dz);
-        if(dist>28) {
-            BlockPos step=new BlockPos(x,a.blockPosition().getY(),z);
-            if(!w.travel(step,2,false)) {w.explore();w.nav.reset();}
-        } else {w.travel(new BlockPos(x,Math.min(20,a.blockPosition().getY()),z),1.8,true);}
+        if(dist>28)journey.tick(w,route);
+        else w.travel(new BlockPos(x,Math.min(20,a.blockPosition().getY()),z),1.8,true);
     }
 
     private void activate(BlockPos f) {

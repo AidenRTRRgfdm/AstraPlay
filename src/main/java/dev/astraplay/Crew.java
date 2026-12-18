@@ -63,6 +63,12 @@ final class Crew implements AutoCloseable {
         return owner==null || owner==w || !owner.collecting(drop);
     }
     void claim(Worker w,int drop){if(size()>1)pickups.put(drop,w);}
+    boolean crowded(Worker w) {
+        var a=w.bot;
+        if(a!=player && player.level()==a.level() && a.distanceToSqr(player)<2.25)return true;
+        for(var m:members)if(m.bot!=a && m.bot.level()==a.level() && a.distanceToSqr(m.bot)<2.25)return true;
+        return false;
+    }
     private int total;
     private final List<PortalSite> sites=new ArrayList<>();
     private PortalSite currentSite;

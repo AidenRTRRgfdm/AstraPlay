@@ -43,6 +43,7 @@ final class SupplyLink {
         Items.DIORITE,Items.SAND,Items.SANDSTONE,Items.GOLD_INGOT,Items.RAW_GOLD,Items.GOLD_NUGGET);
     static final Mode DEFAULT=Mode.FULL;
     final FortressRoute fortresses=new FortressRoute();
+    final StrongholdTravel.Search strongholds=new StrongholdTravel.Search();
     private final Session group;
     private Mode mode=Mode.OFF;
     private FullInventory full;

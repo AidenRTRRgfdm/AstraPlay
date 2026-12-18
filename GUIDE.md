@@ -1,11 +1,11 @@
-# AstraPlay 1.5.2
+# AstraPlay 1.5.3
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.2.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.3.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -145,6 +145,8 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 * Combat uses original rules for reading equipment, spacing, shields and timing, tuned using aggregate fight statistics. It keeps local statistics in `config/astraplay/combat-learning.json`.
 
 ## Late game
+
+On the way to a stronghold, nearby runners share a search and take separate paths. If they get stuck, they can cut stairs through natural blocks or bridge a short gap to a visible, solid landing. Give the group picks and spare building blocks. The route can still fail at deep ravines or lava. The bots remember the destination when you save and quit.
 
 Runners can pack their workbench, use spare stone picks to conserve iron and craft a bow and arrows on the stronghold route. Bring food, armor, arrows and spare building blocks.
 
