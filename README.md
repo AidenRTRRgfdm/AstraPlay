@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.3.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.5.4.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,8 +37,12 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## Speedruns in 1.5.3
+## Explore and speedruns in 1.5.4
 
+- **Play as me → Explore** can walk on solid leaves. When your feet straddle a gap in the canopy, it crouches onto a supporting leaf before turning. If you stay blocked on foot for about a second, Explore tries another direction.
+- Bots approach a live End portal in separate lanes and stop pushing each other near the frame. Helpers look for the active portal even if the leader entered from a corner.
+- Runners can take the stairs beside the spawner or spend up to three blocks to build steps from a low side aisle. They need solid ground, headroom and a clear place to put each block.
+- Bots can build with more materials, including raw deepslate from Silk Touch, tuff and stronghold stone bricks. They use blocks they already carry before requesting team supplies.
 - Runners heading to a distant stronghold now aim for nearby steps in separate lanes. At a tight crossing, teammates briefly stop pushing each other.
 - If a wall blocks the way, runners can dig through natural terrain. At a short gap, one runner can build a bridge when the far landing is safe and the team has enough blocks.
 - Nearby runners can share a stronghold search. They save the destination and check the terrain again when you reload the world.
