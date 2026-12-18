@@ -1,5 +1,12 @@
 # AstraPlay releases
 
+## 1.6.0 · Minecraft Java 1.21.11
+
+- Type `/astra goal build me a castle` to start a shared build. The team finds a clear site, gathers supplies and reserves individual placements. The current build survives Save and Quit.
+- Local patterns include castles, walls, towers and house shells. Try `build a small wooden castle`. An ordinary castle uses 165 blocks.
+- In **GPT-6.3 Astra** groups, free-form goals now go to the host’s planner without needing an extra prefix. Astra can sequence up to six actions and design custom layouts. Familiar movement and resource shortcuts still work locally.
+- Use `/astra goal status` to check progress and `/astra goal clear` to cancel. Existing blocks remain in place.
+
 ## 1.5.5 · Minecraft Java 1.21.11
 
 - Press **J → Goal** or enter `/astra goal` to open a prompt with Tab suggestions. Try `get 8 logs`, `explore north` or `protect me`.
