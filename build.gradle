@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.15.5'
 }
 group = 'dev.astraplay'
-version = '1.4.8'
+version = '1.4.9'
 base { archivesName = 'AstraPlay-1.21.11' }
 loom {
     splitEnvironmentSourceSets()
@@ -83,7 +83,7 @@ tasks.register('gameCheck', JavaExec) {
     doLast {
         def xml = new File(workingDir, 'reports/report.xml').getText('UTF-8')
         if (xml.contains('<failure') || xml.contains('<error') || xml.contains('<skipped') ||
-                (xml =~ /name="astraplay_checks:/).count < 13) {
+                (xml =~ /name="astraplay_checks:/).count < 14) {
             throw new GradleException('Incomplete or failed Minecraft tests. Check the GameTest report.')
         }
     }
