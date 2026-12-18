@@ -2,7 +2,7 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version '1.15.5'
 }
 group = 'dev.astraplay'
-version = '1.4.7'
+version = '1.4.8'
 base { archivesName = 'AstraPlay-1.21.11' }
 loom {
     splitEnvironmentSourceSets()
@@ -66,7 +66,7 @@ tasks.register('platformCheck', JavaExec) {
 }
 tasks.register('gameCheck', JavaExec) {
     group = 'verification'
-    description = 'Exercise movement, navigation, armor, full inventories, team Manhunt, command selectors, shared crafting and smelting in Minecraft.'
+    description = 'Exercise movement, navigation, armor, full inventories, team Manhunt, command selectors, shared crafting, smelting, mining safety and fence detours in Minecraft.'
     dependsOn 'stageMod', 'stageChecks'
     mainClass = 'net.fabricmc.loader.impl.launch.knot.KnotServer'
     classpath = files(testedMod, checkMod) + configurations.runtimeClasspath
@@ -83,7 +83,7 @@ tasks.register('gameCheck', JavaExec) {
     doLast {
         def xml = new File(workingDir, 'reports/report.xml').getText('UTF-8')
         if (xml.contains('<failure') || xml.contains('<error') || xml.contains('<skipped') ||
-                (xml =~ /name="astraplay_checks:/).count < 8) {
+                (xml =~ /name="astraplay_checks:/).count < 13) {
             throw new GradleException('Incomplete or failed Minecraft tests. Check the GameTest report.')
         }
     }

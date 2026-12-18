@@ -1,6 +1,6 @@
 # <img src="src/main/resources/assets/astraplay/icon.png" width="40" height="40" alt="AP"> AstraPlay
 
-Run a survival team, practice PvP or start a Manhunt in a Minecraft world you host. Press **J** to manage your bots while the game keeps running. Press **K** to stop them all.
+Run a survival team, practice PvP or start a Manhunt in a Minecraft world you host. Press **J** to manage your bots while the game keeps running. Press **K → Stop all** to end every group. Choose **Cancel** or press **Esc** to keep playing.
 
 **Minecraft Java 1.21.11** · **Fabric** · **macOS and Windows** · **Java 21**
 
@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.7.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.8.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -27,10 +27,11 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 | Race the hunters | **Manhunt → choose a count → Start hunt**. Move two blocks or hit a hunter to start the chase. |
 | Run with friends | **Manhunt → Add friends → select names → Done → Invite runners**. Each friend clicks **Accept** in chat. Six hunters can chase three runners in pairs. |
 | Start a second group | Move to another location. Choose **Groups → New group → Bot match** to run a duel while the first team keeps working. |
-| Share one entire inventory | **Link packs → One inventory → Apply**. The bots in this group use the same hotbar, backpack, armor and offhand. Unlinking leaves one set of items with the lead bot. |
-| Move items | Choose **Inventory → a bot** or **All packs**. Use **Link packs** to let the team share supplies. |
+| Share one entire inventory | New teams and Manhunts start with **One inventory**. The bots in each group use the same hotbar, backpack, armor and offhand. Each bot tracks its own pickaxe durability. Unlinking leaves one set of items with the lead bot. |
+| Make several edits | **Edit bots** stays open for effects, attributes, jobs and gear. **All bots** is selected by default. |
+| Move items | **Inventory** opens the group pack. To pick one bot, choose **Edit bots**, click the group count, select its name, then choose **Inventory**. |
 | Customize the roster | Before starting, choose **Skins → Creator skins → first name → Done**. Return to **Astra names** to switch back. |
-| Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** stops all teams. |
+| Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** asks before stopping all teams. |
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
@@ -52,7 +53,7 @@ The host’s CLI receives a short snapshot of gameplay, including health, resour
 
 ## Multiplayer and skins
 
-Use your own single-player world or host it with Essential. Once shared, press **J → Enable for this world**. Guests can see the bots and accept or decline Manhunt and sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
+Use your own single-player world or host it with Essential. Existing groups stay in the world when you start hosting or a guest joins. Press **J → Enable for this world** to start new groups while hosting. Guests can see the bots and accept or decline Manhunt and sparring invitations. Only the host can start groups or turn on their own autopilot. A client joining someone else’s server cannot spawn these bots there.
 
 Bots get different skins even with Astra names. The roster has 108 profiles with 106 distinct skin textures, including 90 additional usernames from the [DonutSMP Media Players directory](https://donutsmpstats.net/players). Browse with **Next**, **Prev** or the scroll wheel. Small groups with creator names check for current skins. Large groups and Astra names use a snapshot of signed skin links. The game skips duplicate textures where possible, including across simultaneous groups. Minecraft verifies the signatures and downloads the images from its texture service. Creator bot names end in `_Bot` or a numbered variant, and each has a separate local ID. A missing skin falls back to Minecraft’s default. No skin images ship in the mod. The usernames identify public profiles and imply no endorsement.
 
@@ -61,7 +62,7 @@ Bots get different skins even with Astra names. The roster has 108 profiles with
 - **J does nothing** — Check the game version, Fabric API and the AstraPlay key binding in Minecraft’s controls. Use a world you host. Look in your instance’s `logs/latest.log` for startup errors.
 - **The planner stays local** — Run `codex --version`, then `codex` and `/model`. For a custom installation, set `ASTRAPLAY_CODEX` to the absolute path of the CLI executable before starting the launcher. On Windows use the native `codex.exe`.
 - **The host starts lagging** — Use **J → Team** to reduce the count. Try two helpers, six simulation chunks and a frame cap before scaling up.
-- **To uninstall** — Press **K**, save and quit, then remove AstraPlay from the profile’s `mods` folder. Local combat statistics live in `config/astraplay/combat-learning.json`.
+- **To uninstall** — Choose **K → Stop all**, save and quit, then remove AstraPlay from the profile’s `mods` folder. Local combat statistics live in `config/astraplay/combat-learning.json`.
 
 ## Build and test
 
@@ -71,7 +72,7 @@ Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the r
 gradle --no-daemon remapJar platformCheck gameCheck
 ```
 
-The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, full shared inventories, multi-runner Manhunt, command selectors, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, fences, doors, mining above lava, tool selection, armor, full shared inventories, independent pickaxe wear, multi-runner Manhunt, command selectors, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
 
 ## Credits
 
