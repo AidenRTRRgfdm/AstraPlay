@@ -17,31 +17,55 @@ final class Breathing {
     private int nextScan;
     private boolean surfacing;
 
-    Breathing(Worker worker){w=worker;bot=w.bot;}
+    private final SwimRoute route;
+    private int submerged;
+    private BlockPos course;
 
-    boolean check(){
+    Breathing(Worker worker){w=worker;bot=w.bot;route=new SwimRoute(w);}
+
+    boolean check(BlockPos goal){
         if(level!=bot.level()){
-            level=bot.level();trail.clear();air=null;surfacing=false;nextScan=0;
+            level=bot.level();trail.clear();air=null;surfacing=false;nextScan=submerged=0;route.reset();
         }
         int left=bot.getAirSupply();
-        if(!bot.isEyeInFluid(FluidTags.WATER)) {
-            if(!bot.isInWater() || left>=255) {
-                surfacing=false;air=null;
-                if(!trail.isEmpty())trail.clear();
-                return false;
+        if(!bot.isInWater() || bot.isPassenger() || bot.isInLava()){
+            course=null;surfacing=false;air=null;submerged=0;
+            if(!trail.isEmpty())trail.clear();
+            return route.swim(null,false);
+        }
+        if(goal!=null)course=goal;
+        if(!bot.isEyeInFluid(FluidTags.WATER)){
+            submerged=0;
+            if(surfacing && left<255){
+                w.action="Catching breath";Drive.jump(bot,true);return true;
             }
-            if(!surfacing) {
-                trail.clear();trail.add(bot.getEyePosition());return false;
-            }
-            w.action="Catching breath";Drive.jump(bot,true);return true;
+            boolean pocket=air!=null && !Terrain.open(level,BlockPos.containing(bot.getEyePosition()).above());
+            surfacing=false;air=null;
+            if(!trail.isEmpty())trail.clear();
+            if(pocket){route.reset();return false;}
+            return route.swim(course,false);
         }
         Vec3 eye=bot.getEyePosition();
-        if(!surfacing && left>165) {
+        if(submerged==0)submerged=bot.tickCount;
+        // Water Breathing keeps the air gauge full even in a deep lake.
+        // Don't let a stale tunnel or pickup hold the swimmer on the bottom.
+        if(!route.active() && !surfacing && left>195 && bot.tickCount-submerged<5) {
             if(trail.isEmpty() || trail.getLast().distanceToSqr(eye)>1) {
                 trail.addLast(eye);
                 if(trail.size()>30)trail.removeFirst();
             }
             return false;
+        }
+        var columnTop=BlockPos.containing(eye);
+        boolean clearAbove=true;
+        for(int i=1;i<=8;i++){
+            var p=columnTop.above(i);
+            if(!Terrain.open(level,p)){clearAbove=false;break;}
+            if(!level.getFluidState(p).is(FluidTags.WATER))break;
+        }
+        if(clearAbove && air==null) {
+            surfacing=true;
+            return route.swim(course,true);
         }
         if(!surfacing) {
             surfacing=true;w.hands.stop();w.nav.reset();w.recovery.clear();

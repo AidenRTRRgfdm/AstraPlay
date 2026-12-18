@@ -484,8 +484,14 @@ final class Session implements AutoCloseable {
         } else {
             gameTicks++;
             if(mode.duel()) {
-                first.begin();first.combat.fight(opponent);first.action=first.combat.action;
-                if (second!=null && b.isAlive()) {second.begin();second.combat.fight(a);}
+                first.begin();
+                if(!first.swimToward(opponent.blockPosition())){
+                    first.combat.fight(opponent);first.action=first.combat.action;
+                }
+                if(second!=null && b.isAlive()){
+                    second.begin();
+                    if(!second.swimToward(a.blockPosition()))second.combat.fight(a);
+                }
             } else if(mode==Mode.RUN) {
                 runner.tick();
                 if(runner.best>announce) {announce=runner.best;message(clock()+"  "+runner.milestone);}
@@ -498,6 +504,7 @@ final class Session implements AutoCloseable {
 
     private void follow() {
         first.begin();
+        if(first.swimToward(followGate!=null?followGate.first():self?null:owner.blockPosition()))return;
         if(followGate!=null) {
             team.crossTogether(first,followGate);
             PortalTransit.approach(first,followGate.first(),false);

@@ -163,7 +163,7 @@ final class Runner {
         if(fire.busy()){fire.advance();return;}
         // Finish a pour before taking an unrelated planner detour. The casting
         // sequence has its own timeouts, including attempts to recover water.
-        if(trip.casting() || trip.relaying() || trip.goingBack()) {trip.tick();return;}
+        if(trip.frameReady() || trip.relaying() || trip.goingBack()) {trip.tick();return;}
         if(w.recovery.check(this,true) || w.gear.nearby())return;
         if (bot.level().dimension()!=Level.OVERWORLD) {trip.tick();return;}
         if (goal()==Goal.SCOUT && bot.tickCount-goalStart<160) {w.action="Scouting";w.explore();return;}
@@ -270,7 +270,7 @@ final class Runner {
         mark(4,"Stone gear");
         int need=(iron?0:3)+(bucket()?0:3)+(bag.has(Items.FLINT_AND_STEEL)?0:1);
         if (bag.count(Items.IRON_INGOT)<need) {
-            if (bag.count(Items.RAW_IRON)+bag.count(Items.IRON_INGOT)<need) {
+            if (OreSupply.ironStock(bag)<need) {
                 w.gather(Find.IRON);return false;
             }
             mark(5,"Raw iron");
@@ -312,13 +312,13 @@ final class Runner {
     boolean protection() {
         var mode=w.gear.mode;
         if(lastMode!=mode) {armorDone=false;armorSearch=0;lastMode=mode;}
-        if(armorDone && mode==Gear.Mode.AUTO && bag.count(Items.RAW_IRON)+bag.count(Items.IRON_INGOT)>=4 &&
+        if(armorDone && mode==Gear.Mode.AUTO && OreSupply.ironStock(bag)>=4 &&
            (bot.getItemBySlot(EquipmentSlot.FEET).isEmpty() || bot.getItemBySlot(EquipmentSlot.HEAD).isEmpty() ||
             bot.getItemBySlot(EquipmentSlot.LEGS).isEmpty() || bot.getItemBySlot(EquipmentSlot.CHEST).isEmpty()))armorDone=false;
         if(mode==Gear.Mode.MANUAL || armorDone || bot.isUsingItem())return true;
         w.gear.equip();
         int ingots=bag.count(Items.IRON_INGOT);
-        int have=ingots+bag.count(Items.RAW_IRON);
+        int have=ingots+bag.count(OreSupply::iron);
         int required=ironForArmor();
         boolean gather=mode==Gear.Mode.FULL || armorSearch<1800;
         boolean chest=bot.getItemBySlot(EquipmentSlot.CHEST).isEmpty();
@@ -365,9 +365,26 @@ final class Runner {
 
 
     private boolean bucket() {return bag.has(Items.BUCKET)||bag.has(Items.WATER_BUCKET)||bag.has(Items.LAVA_BUCKET);}
-    private boolean rock(int count) {
+    boolean rock(int count) {
         if (bag.count(ItemTags.STONE_TOOL_MATERIALS)>=count) return true;
+        // Plain stone is not a furnace ingredient. A wooden backup turns a
+        // Silk Touch team's stored stone into cobblestone through real mining.
+        if(!bag.hasYieldPick(Blocks.STONE.defaultBlockState())) {
+            if(!sticks(2) || !planks(3) || !bench() || !planks(3))return false;
+            make("Crafting a pick for cobblestone",3,P,P,P,null,S,null,null,S,null);
+            return false;
+        }
         w.gather(Find.STONE);return false;
+    }
+
+    boolean prepareDiamondPick() {
+        if(bag.hasYieldPick(Blocks.DIAMOND_ORE.defaultBlockState()))return true;
+        // An iron pick with Silk Touch can collect diamond ore, but the
+        // crafting table needs actual diamonds. Reserve a dedicated pick.
+        if(OreSupply.ironStock(bag)<3){w.gather(Find.IRON);return false;}
+        if(!fire.start(3) || !sticks(2) || !bench())return false;
+        make("Crafting a pick for diamond drops",3,I,I,I,null,S,null,null,S,null);
+        return false;
     }
     boolean planks(int count) {
         if (bag.count(ItemTags.PLANKS)>=count) return true;

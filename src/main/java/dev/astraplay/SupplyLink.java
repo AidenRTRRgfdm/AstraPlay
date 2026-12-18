@@ -60,6 +60,17 @@ final class SupplyLink {
     private int spent;
     SupplyLink(Session group){this.group=group;}
     Mode mode(){return mode;}
+    // Short lease for a shared furnace job. A fallen or reassigned worker
+    // cannot hold up the team, and separate inventories stay independent.
+    private ServerPlayer smelter;
+    private int smeltUntil;
+    boolean claimSmelt(ServerPlayer bot) {
+        if(full==null || !includes(bot))return true;
+        int now=bot.level().getServer().getTickCount();
+        if(smelter!=null && smelter!=bot && now<smeltUntil && smelter.isAlive() && !smelter.isRemoved())return false;
+        smelter=bot;smeltUntil=now+45;return true;
+    }
+    boolean running(){return group.runner!=null;}
     boolean active(){return mode!=Mode.OFF;}
     int spent(){return spent;}
     private List<Avatar> participants() {
@@ -143,7 +154,7 @@ final class SupplyLink {
         return !s.isEmpty() && s.getComponentsPatch().isEmpty() && !s.isEnchanted();
     }
     static boolean supply(ItemStack s) {
-        return simple(s) && s.isStackable() && (MATERIALS.contains(s.getItem()) ||
+        return simple(s) && s.isStackable() && (MATERIALS.contains(s.getItem()) || OreSupply.ore(s) ||
             s.is(ItemTags.LOGS_THAT_BURN) || s.is(ItemTags.PLANKS) || s.is(ItemTags.COALS) ||
             s.is(ItemTags.STONE_TOOL_MATERIALS) || Bag.edible(s) && !s.is(Items.GOLDEN_APPLE)
                 && !s.is(Items.ENCHANTED_GOLDEN_APPLE));
@@ -206,7 +217,7 @@ final class SupplyLink {
         int target=destination(bag.inv,input,1);
         if(target<0 && bag.makeRoom(input))target=destination(bag.inv,input,1);
         if(target<0 || !usable(src) || src.item()!=input)return -1;
-        int amount=input.is(Items.RAW_IRON)?Math.min(8,input.getCount()):1;
+        int amount=OreSupply.iron(input)?Math.min(8,input.getCount()):1;
         var existing=bag.inv.getItem(target);
         if(!existing.isEmpty())amount=Math.min(amount,existing.getMaxStackSize()-existing.getCount());
         if(amount<1)return -1;

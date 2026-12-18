@@ -20,10 +20,11 @@ final class DragonBattle {
     private final Worker w;
     private final ServerPlayer bot;
     private final Bag bag;
+    private final PerchWork work;
     private int nextShot;
     private boolean seen,crystalsLeft;
     private BlockPos bridge;
-    DragonBattle(Runner r) {w=r.w;bot=w.bot;bag=r.bag;}
+    DragonBattle(Runner r) {w=r.w;bot=w.bot;bag=r.bag;work=new PerchWork(w);}
 
     private BlockPos escape,patrol;
     private int escapeUntil,chooseAt,patrolAt,scanCrystalsAt,crystalShots,missedCrystal=-1,ignoreUntil;
@@ -202,9 +203,9 @@ final class DragonBattle {
             w.action="Bridging to the island";
             if(bridge(delta))return false;
         }
-        if(delta.horizontalDistance()>4 && bot.onGround() && !level.canSeeSky(feet.above()) &&
+        if(bot.onGround() && !level.canSeeSky(feet.above()) &&
                 (bot.getY()<66 || level.getBlockState(feet.above(2)).is(Blocks.END_STONE))) {
-            var d=direction(delta);
+            var d=delta.horizontalDistance()<=5?Direction.from2DDataValue(bot.getId()&3):direction(delta);
             int h=level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,feet.getX(),feet.getZ());
             var rise=feet.relative(d,14).above(Math.min(15,Math.max(4,h-feet.getY())));
             w.action="Digging up to the island";
@@ -280,11 +281,8 @@ final class DragonBattle {
         if(bot.isUsingItem() && bot.getUseItem().is(Items.BOW))bot.stopUsingItem();
         if(crystal!=null && bot.distanceTo(crystal)>12 && bag.has(Items.BOW) && bag.has(Items.ARROW)) {
             w.action="Repositioning for a shot";patrol(origin);
-        } else {
-            w.action="Waiting for a perch";
-            if(delta.horizontalDistance()>5)w.nav.go(BlockPos.containing(origin.x,bot.getY(),origin.z),3);
-            else if(dragon!=null)Drive.look(bot,dragon.head.position());
-        }
+        } else if(dragon!=null && dragon.isAlive())work.tick(origin);
+        else w.action="Checking the End";
         return false;
     }
 
@@ -389,7 +387,7 @@ final class DragonBattle {
             return true;
         }
         Drive.look(bot,Vec3.atCenterOf(bridge.relative(d.getOpposite())).relative(d,0.5));
-        for(Item i:List.of(Items.COBBLESTONE,Items.DIRT,Items.COBBLED_DEEPSLATE,Items.END_STONE,Items.NETHERRACK)) {
+        for(Item i:List.of(Items.COBBLESTONE,Items.DIRT,Items.COBBLED_DEEPSLATE,Items.END_STONE,Items.NETHERRACK,Items.NETHER_BRICKS,Items.STONE)) {
             if(!bag.has(i))continue;
             if(!w.hands.place(i,bridge) && aim.horizontalDistance()>0.36)Drive.steer(bot,aim,0.22,false,false);
             Drive.sneak(bot,true);return true;

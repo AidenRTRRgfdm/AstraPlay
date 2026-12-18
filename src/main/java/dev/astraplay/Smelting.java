@@ -29,8 +29,9 @@ final class Smelting {
 
     Smelting(Runner r){run=r;w=r.w;bag=r.bag;bot=r.bot;}
     boolean busy(){return goal>0;}
-    void clear(){stations[0]=stations[1]=side=null;stoneUntil=goal=checkAt=0;misses[0]=misses[1]=0;}
-    private int restoreUntil;
+    void clear(){stations[0]=stations[1]=side=supportOre=null;stoneUntil=goal=checkAt=coalUntil=coalRetry=supportAt=0;misses[0]=misses[1]=0;}
+    private int restoreUntil,coalUntil,coalRetry,supportAt;
+    private BlockPos supportOre;
 
     CompoundTag saveTask(){
         var d=new CompoundTag();
@@ -80,7 +81,7 @@ final class Smelting {
     private int fuel(){return bag.count(ItemTags.COALS)*8+bag.count(ItemTags.PLANKS)*3/2+6*bag.count(ItemTags.LOGS_THAT_BURN);}
     private boolean makeFurnace(){
         if(bag.has(Items.FURNACE))return true;
-        if(bag.count(ItemTags.STONE_TOOL_MATERIALS)<8){w.gather(Survey.Find.STONE);return false;}
+        if(!run.rock(8))return false;
         if(run.bench())run.make("Crafting furnace",3,C,C,C,C,null,C,C,C,C);
         return false;
     }
@@ -95,6 +96,8 @@ final class Smelting {
         if(busy())return advance();
         int count=need-bag.count(Items.IRON_INGOT);
         if(count<=0)return true;
+        if(bag.link!=null && !bag.link.claimSmelt(bot)){support(count);return false;}
+        supportOre=null;
         for(int i=0;i<2;i++){
             if(furnace(i)==null || stations[i].distSqr(bot.blockPosition())>18*18)stations[i]=null;
         }
@@ -102,13 +105,20 @@ final class Smelting {
         if(stations[0]==null && !bag.has(Items.FURNACE) && count>=4 &&
             bag.count(ItemTags.STONE_TOOL_MATERIALS)<16) {
             if(stoneUntil==0)stoneUntil=bot.tickCount+300;
-            if(bot.tickCount<stoneUntil){w.gather(Survey.Find.STONE);return false;}
+            if(bot.tickCount<stoneUntil && !run.rock(16))return false;
         }
         if(stations[0]==null && !makeFurnace())return false;
         stoneUntil=0;
         // Reserve fuel before putting ore in a furnace. One coal is sufficient for
         // a single batch of eight, but two active furnaces need two fuel sources.
         int planks=bag.count(ItemTags.PLANKS),coals=bag.count(ItemTags.COALS);
+        if(coals==0 && planks*3/2<count && bag.hasYieldPick(Blocks.COAL_ORE.defaultBlockState())) {
+            int t=bot.tickCount;
+            if(t>=coalRetry && bag.count(OreSupply::coalOre)>0){
+                coalUntil=t+100;coalRetry=t+250;
+            }
+            if(t<coalUntil){w.gather(Survey.Find.COAL);return false;}
+        }
         if(fuel()<count && !(stations[0]!=null && lit(0))) {
             int needed=(Math.max(1,count-coals*8)*2+2)/3;
             if(!run.planks(needed))return false;
@@ -122,6 +132,43 @@ final class Smelting {
         allowed=split?(count+1)/2:count;
         return advance();
     }
+    // Give a small group the missing materials, not 100 competing
+    // workbenches and 100 searches for the same piece of gravel.
+    private void support(int count){
+        int now=bot.tickCount;
+        if(w.survey.team!=null && w.survey.team.slot(bot)<=5){
+            if(!bag.has(Items.FLINT) && !bag.has(Items.FLINT_AND_STEEL)){w.gather(Survey.Find.GRAVEL);return;}
+            if(fuel()<count && !bag.has(ItemTags.LOGS_THAT_BURN)){w.gather(Survey.Find.LOG);return;}
+            if(bag.count(ItemTags.STONE_TOOL_MATERIALS)<16 && bag.hasYieldPick(Blocks.STONE.defaultBlockState())){
+                w.gather(Survey.Find.STONE);return;
+            }
+        }
+        var world=bot.level();
+        if(supportOre!=null && (!world.isLoaded(supportOre) ||
+                !Survey.Find.IRON.check.test(world.getBlockState(supportOre)) &&
+                !Survey.Find.COAL.check.test(world.getBlockState(supportOre))))supportOre=null;
+        if(supportOre==null && now>=supportAt){
+            supportAt=now+19+Math.floorMod(bot.getId(),17);
+            if(w.collect(s->OreSupply.iron(s) || OreSupply.diamondOre(s) || s.is(Items.DIAMOND) ||
+                    s.is(Items.IRON_INGOT) || s.is(Items.FLINT) || s.is(ItemTags.COALS),5,true)){
+                supportAt=now+2;return;
+            }
+            boolean iron=OreSupply.ironStock(bag)<16,coal=bag.count(ItemTags.COALS)<3;
+            if(iron || coal)for(var p:BlockPos.withinManhattan(bot.blockPosition(),2,1,2)){
+                if(!world.isLoaded(p))continue;
+                var state=world.getBlockState(p);
+                if(!(iron && Survey.Find.IRON.check.test(state) || coal && Survey.Find.COAL.check.test(state)))continue;
+                if(w.hands.unsafe(p) || w.survey.team!=null && w.survey.team.taken(bot,p) || Terrain.see(bot,p)==null)continue;
+                supportOre=p.immutable();break;
+            }
+        }
+        if(supportOre!=null){
+            if(w.hands.mine(supportOre)){w.action="Gathering ore for the team";return;}
+            supportOre=null;
+        }
+        w.action="Guarding";
+    }
+
     private void approach(int i) {
         w.action="Returning to furnace "+(i+1);
         if(!w.travel(stations[i],1.25,false) || ++misses[i]>160){
@@ -141,6 +188,7 @@ final class Smelting {
 
     boolean advance() {
         if(!busy())return true;
+        if(bag.link!=null)bag.link.claimSmelt(bot);
         int now=bot.tickCount;
         if(now<restoreUntil){
             for(BlockPos p:stations)if(p!=null && !bot.level().isLoaded(p)){
@@ -165,7 +213,7 @@ final class Smelting {
                 int n=tile.getItem(2).getCount();output+=n;
                 bag.give(tile.removeItem(2,n));tile.awardUsedRecipesAndPopExperience(bot);tile.setChanged();
             }
-            if(tile.getItem(0).is(Items.RAW_IRON)) {
+            if(OreSupply.iron(tile.getItem(0))) {
                 in+=tile.getItem(0).getCount();
                 if(!fuel(i,tile))return false;
                 litCount++;
@@ -177,7 +225,7 @@ final class Smelting {
             for(int i=0;i<(split?2:1) && remaining>0;i++) {
                 var tile=furnace(i);
                 if(tile==null || !tile.getItem(0).isEmpty())continue;
-                int slot=bag.find(st->st.is(Items.RAW_IRON));
+                int slot=bag.find(OreSupply::iron);
                 if(slot<0)break;
                 int take=i==0 && split?Math.min(remaining,Math.max(0,allowed-output)):remaining;
                 take=Math.min(take,amount-output-in);
@@ -233,7 +281,7 @@ final class Smelting {
             var here=bot.blockPosition();
             for(var item:world.getEntitiesOfClass(ItemEntity.class,bot.getBoundingBox().inflate(2.6,1.1,2.6),e->
                     e.isAlive() && !PackSpace.left(e) && !e.isInLava() && !e.hasPickUpDelay() && bot.hasLineOfSight(e) &&
-                    (e.getItem().is(ItemTags.STONE_TOOL_MATERIALS)||e.getItem().is(Items.FLINT)||e.getItem().is(Items.RAW_IRON)||
+                    (e.getItem().is(ItemTags.STONE_TOOL_MATERIALS)||e.getItem().is(Items.FLINT)||OreSupply.iron(e.getItem())||
                      e.getItem().is(ItemTags.COALS)||e.getItem().is(ItemTags.LOGS_THAT_BURN)||Bag.edible(e.getItem())))) {
                 var p=item.blockPosition();
                 if(stations[0].distSqr(p)<=9 && (stations[1]==null || stations[1].distSqr(p)<=9) && Terrain.stand(world,p)){
@@ -248,7 +296,7 @@ final class Smelting {
         }
         if(side!=null) {
             String item=world.getBlockState(side).getBlock().getName().getString();
-            if(w.hands.mine(side)){
+            if(w.hands.mine(side,stone)){
                 if(world.getBlockState(side).isAir()){sideWork++;side=null;}
                 w.action="Smelting • mining "+item;return true;
             }
@@ -260,7 +308,7 @@ final class Smelting {
         var state=bot.level().getBlockState(pos);
         if(stone)return Survey.Find.STONE.check.test(state);
         return Survey.Find.GRAVEL.check.test(state) && !bag.has(Items.FLINT) && !bag.has(Items.FLINT_AND_STEEL)
-            || Survey.Find.IRON.check.test(state) && bag.count(Items.RAW_IRON)<9
+            || Survey.Find.IRON.check.test(state) && bag.count(OreSupply::iron)<9
             || Survey.Find.COAL.check.test(state) && bag.count(ItemTags.COALS)<4
             || Survey.Find.LOG.check.test(state) && bag.count(ItemTags.LOGS_THAT_BURN)<3;
     }

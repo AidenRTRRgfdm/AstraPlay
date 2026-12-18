@@ -41,7 +41,7 @@ final class Recovery {
         boolean breaking=w.hands.digging!=null && w.hands.digging.equals(dig) && progress>crack;
         dig=w.hands.digging;crack=progress;
         boolean normal=bot.isUsingItem() || breaking || runner!=null && runner.fire.busy() ||
-            w.action.startsWith("Waiting for blazes") || w.action.startsWith("Waiting for a perch") ||
+            w.action.startsWith("Waiting for blazes") ||
             w.action.startsWith("Cooling lava") || w.action.equals("Standing by") || w.action.equals("Guarding");
         if(fresh || normal || blocks!=w.hands.mined || lastHit!=w.combat.hits || stock!=bag) {
             anchor=bot.position();anchorAt=progressAt=t;stock=bag;blocks=w.hands.mined;
