@@ -1,9 +1,12 @@
 **Minecraft Java 1.21.11 · Fabric Loader 0.18.4+ · Fabric API · Java 21**
 
-Use **Save and Quit** before updating. Close Minecraft, remove the old AstraPlay JAR from your profile’s mods folder and add **AstraPlay-1.21.11-1.5.2.jar**.
+Use **Save and Quit** before updating. Close Minecraft, remove the old AstraPlay JAR from your profile’s mods folder and add **AstraPlay-1.21.11-1.5.3.jar**.
 
-### Speedruns in 1.5.2
+### Speedruns in 1.5.3
 
+- Runners heading to a distant stronghold now aim for nearby steps in separate lanes. At a tight crossing, teammates briefly stop pushing each other.
+- If a wall blocks the way, runners can dig through natural terrain. At a short gap, one runner can build a bridge when the far landing is safe and the team has enough blocks.
+- Nearby runners can share a stronghold search. They save the destination and check the terrain again when you reload the world.
 - Runners can drop surplus Nether bricks to collect blaze rods. They try the pickup as soon as the rod is in reach, before another miner can fill the slot. The team turns rods into blaze powder as it goes.
 - With structures enabled, the host uses Minecraft’s built-in fortress search. Nearby runners in the same group share the result or explore locally if the search fails. The world seed stays on the host and never goes to Astra. Runners still have to walk, dig and bridge, so terrain can block the route.
 - Blocked speedrunners try a new approach after about 60 ticks without progress. Teammates’ pickups in **One inventory** no longer reset the timer. Slow block breaks still count as progress. Bots steer more smoothly on tight steps.
@@ -22,4 +25,4 @@ Host your own Survival world with PvP enabled. Press **J → Enable for this wor
 
 **Local** runs without a Codex account. Optional **GPT-6.3 Astra** uses the host's own sign-in. See **J → Activity → Astra plans** for its decisions.
 
-[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.2/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.2/CHANGELOG.md)
+[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.3/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.5.3/CHANGELOG.md)
