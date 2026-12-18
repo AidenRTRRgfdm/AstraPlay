@@ -23,6 +23,8 @@ final class Worker {
     final ServerPlayer bot;
     final Bag bag;
     final Gear gear;
+    final BoatTravel boat;
+    final NetherBridge bridge=new NetherBridge(this);
     final Recovery recovery;
     final Navigator nav;
     final Hands hands;
@@ -54,13 +56,13 @@ final class Worker {
 
     Worker(ServerPlayer b) {
         bot=b; breathing=new Breathing(this);bag=new Bag(b); gear=new Gear(this);recovery=new Recovery(this); nav=new Navigator(b); hands=new Hands(b,bag);
-        combat=new Combat(b,bag,nav); combat.gear=gear;combat.hands=hands; survey=new Survey(b);
+        combat=new Combat(b,bag,nav); combat.gear=gear;combat.hands=hands;combat.bridge=bridge; survey=new Survey(b);
         heading=Math.floorMod(b.getUUID().hashCode(),8);
-        world=b.level();
+        world=b.level();boat=new BoatTravel(this);
     }
 
     void reset() {
-        hands.stop(); target=roam=step=null; job=null; delay=attempts=nextSearch=pillarUntil=0;
+        hands.stop(); boat.stop(); bridge.clear(); target=roam=step=null; job=null; delay=attempts=nextSearch=pillarUntil=0;
         survey.clear(); nav.reset(); world=bot.level();pickupUntil=0;
     }
 
@@ -76,6 +78,7 @@ final class Worker {
         if (bot.level()!=world) reset();
         Drive.idle(bot);
         hands.beforeTick();
+        boat.beforeTick();
         bag.space.checkNearby();
         gear.tick();
     }
@@ -174,11 +177,19 @@ final class Worker {
                 if(Terrain.stand(world,p)) {roam=p;break;}
             }
         }
+        if(boat.travel(roam))return;
         if(!nav.go(roam,1)) {heading=(heading+3)%8;roam=null;nav.reset();}
     }
 
     boolean travel(BlockPos goal, double reach, boolean mayDig) {
         if (goal==null) return false;
+        if(boat.travel(goal))return true;
+        if(mayDig && bridge.busy() && bridge.tryCross(goal))return true;
+        if(mayDig && world.dimension()==net.minecraft.world.level.Level.NETHER && world.isLoaded(goal)) {
+            var block=world.getBlockState(goal);
+            if(block.is(Blocks.SPAWNER) || block.is(Blocks.NETHER_BRICK_FENCE) || block.is(Blocks.NETHER_BRICKS))
+                return nav.approach(goal,Math.max(1.25,reach),Vec3.atCenterOf(goal),hands) || bridge.tryCross(goal);
+        }
         if (bot.blockPosition().distSqr(goal)<reach*reach) return true;
         if (mayDig && step!=null && bot.tickCount-lastTunnel<=2) {
             if (tunnel(goal)) return true;
@@ -187,7 +198,7 @@ final class Worker {
             if(tunnel(goal))return true;
         }
         if (nav.go(goal,reach))return true;
-        if(mayDig && tunnel(goal))return true;
+        if(mayDig && (bridge.tryCross(goal) || tunnel(goal)))return true;
         return false;
     }
 

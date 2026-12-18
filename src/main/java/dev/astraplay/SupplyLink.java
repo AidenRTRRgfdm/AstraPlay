@@ -39,6 +39,7 @@ final class SupplyLink {
         Items.FEATHER,Items.STRING,Items.ARROW,Items.WHEAT,Items.HAY_BLOCK,Items.CRAFTING_TABLE,
         Items.FURNACE,Items.DIRT,Items.NETHERRACK,Items.STONE,Items.TUFF,Items.ANDESITE,Items.GRANITE,
         Items.DIORITE,Items.SAND,Items.SANDSTONE,Items.GOLD_INGOT,Items.RAW_GOLD,Items.GOLD_NUGGET);
+    static final Mode DEFAULT=Mode.FULL;
     private final Session group;
     private Mode mode=Mode.OFF;
     private FullInventory full;

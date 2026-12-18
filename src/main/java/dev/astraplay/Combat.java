@@ -30,6 +30,7 @@ final class Combat {
     private int critUntil;
     Gear gear;
     Hands hands;
+    NetherBridge bridge;
     final Reads read=new Reads();
     int focusId=-1, contact, started;
     int hits, swings, lastSwing=-100, lastChange=-100;
@@ -167,6 +168,19 @@ final class Combat {
             if(!safe(dodge))dodge=dodge.reverse();
             if(safe(dodge))Drive.steer(bot,dodge,1,false,false);
             action="Mace • sidestepping";return;
+        }
+        if(!reach && target instanceof net.minecraft.world.entity.monster.Enemy &&
+                bot.level().dimension()==net.minecraft.world.level.Level.NETHER) {
+            // Spotting a blaze above a fence does not make the direct line
+            // walkable. Keep the detour even when contact is overdue.
+            release();
+            if(bridge!=null && bridge.busy() && bridge.tryCross(target.blockPosition()) ||
+                    !nav.approach(target.blockPosition(),1.9,target.getEyePosition(),hands) &&
+                    bridge!=null && bridge.tryCross(target.blockPosition())) {
+                action="Bridging to attack position";return;
+            }
+            action=hands!=null && hands.digging!=null?"Opening fortress passage":"Finding an attack position";
+            return;
         }
         if (!sight || range>4.2 || !reach && (Math.abs(toward.y)>1.25 || close)) {
             release();

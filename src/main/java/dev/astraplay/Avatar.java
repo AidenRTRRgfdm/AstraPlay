@@ -18,12 +18,17 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
 /** A server-simulated player. No real account, login, remote socket or client input. */
 final class Avatar extends ServerPlayer {
     FullInventory shared;
+    @Override public ItemStack getMainHandItem() {
+        var held=super.getMainHandItem();
+        return shared!=null && shared.broken(this,held)?ItemStack.EMPTY:held;
+    }
     void bind(FullInventory pack,net.minecraft.core.NonNullList<net.minecraft.world.item.ItemStack> items,
               java.util.EnumMap<net.minecraft.world.entity.EquipmentSlot,net.minecraft.world.item.ItemStack> worn) {
         stopUsingItem();
@@ -40,6 +45,10 @@ final class Avatar extends ServerPlayer {
                 net.minecraft.network.chat.Component.literal("[BOT] "+appearance.creator());
     }
     boolean helper;
+    // Only the few steps through a crowded portal need a no-shove window.
+    private int crossingUntil=-1;
+    void crossing(){crossingUntil=tickCount+6;}
+    @Override public boolean isPushable(){return tickCount>crossingUntil && super.isPushable();}
     private static final TicketType LOCAL = new TicketType(48L, TicketType.FLAG_LOADING |
             TicketType.FLAG_SIMULATION | TicketType.FLAG_KEEP_DIMENSION_ACTIVE | TicketType.FLAG_CAN_EXPIRE_IF_UNLOADED);
     static void loadCamp(ServerLevel world,net.minecraft.core.BlockPos camp) {

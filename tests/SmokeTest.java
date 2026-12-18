@@ -2,13 +2,18 @@ package dev.astraplay;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.enchantment.Enchantments;
 
 /** Runs against Minecraft using Fabric GameTest in an isolated world. */
 public class SmokeTest {
@@ -188,6 +193,253 @@ public class SmokeTest {
             host.getTextFilter().leave();
         }
         h.succeed();
+    }
+
+    private static void mineStone(GameTestHelper h,ServerPlayer miner,BlockPos pos) {
+        var world=h.getLevel();
+        world.setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());
+        if(!miner.gameMode.destroyBlock(pos) || !world.getBlockState(pos).isAir())
+            h.fail("Could not mine stone with "+miner.getPlainTextName());
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void sharedPickaxeWear(GameTestHelper h) {
+        var pos=pad(h,54).offset(3,0,3);
+        var first=new Avatar(h.getLevel(),"PickOne",Vec3.atBottomCenterOf(pos.west()),false);
+        var second=new Avatar(h.getLevel(),"PickTwo",Vec3.atBottomCenterOf(pos.east()),false);
+        first.join();second.join();
+        try {
+            var pack=new FullInventory();
+            var a=new Bag(first);
+            var b=new Bag(second);
+            var pick=Items.STONE_PICKAXE;
+            var tool=new ItemStack(pick);
+            int uses=tool.getMaxDamage();
+            a.inv.setItem(0,tool);
+            b.inv.setItem(9,new ItemStack(Items.EMERALD,7));
+            if(!pack.merge(java.util.List.of(first,second)))h.fail("Could not share pickaxe");
+            a.inv.setSelectedSlot(0);b.inv.setSelectedSlot(0);
+            mineStone(h,first,pos);
+            mineStone(h,first,pos);
+            mineStone(h,second,pos);
+            if(a.remaining(pick)!=uses-2 || b.remaining(pick)!=uses-1 ||
+                    a.inv.countItem(pick)!=1 || a.inv.getItem(0).getDamageValue()!=2)
+                h.fail("Two miners pooled their pickaxe wear or duplicated the tool");
+
+            // Move that pick aside and put an already worn one into its old slot.
+            a.inv.setItem(10,a.inv.removeItemNoUpdate(0));
+            var worn=new ItemStack(Items.IRON_PICKAXE);
+            worn.setDamageValue(worn.getMaxDamage()-2);
+            a.inv.setItem(0,worn);
+            mineStone(h,first,pos);
+            mineStone(h,first,pos);
+            if(a.has(Items.IRON_PICKAXE) || a.remaining(Items.IRON_PICKAXE)!=0 ||
+                    !b.has(Items.IRON_PICKAXE) || b.remaining(Items.IRON_PICKAXE)!=2 ||
+                    !second.getMainHandItem().is(Items.IRON_PICKAXE))
+                h.fail("One miner broke the other miner's pickaxe");
+            mineStone(h,second,pos);
+            if(b.remaining(Items.IRON_PICKAXE)!=1)h.fail("Second miner lost a use");
+            mineStone(h,second,pos);
+            if(a.inv.countItem(Items.IRON_PICKAXE)!=0 || b.inv.countItem(Items.IRON_PICKAXE)!=0 ||
+                    a.remaining(pick)!=uses-2 || b.remaining(pick)!=uses-1)
+                h.fail("Broken pickaxe survived or moving a tool reset its wear");
+            b.inv.removeItem(9,2);
+            if(a.inv.countItem(Items.EMERALD)!=5)h.fail("Resources stopped being shared");
+            pack.unlink(first);
+            if(!b.inv.isEmpty() || a.inv.countItem(pick)!=1 || a.inv.getItem(10).getDamageValue()!=2 ||
+                    a.inv.countItem(Items.EMERALD)!=5)h.fail("Unlink copied or repaired the pickaxe");
+        } finally {
+            first.getInventory().clearContent();
+            second.getInventory().clearContent();
+            first.retire();second.retire();
+        }
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void flintTools(GameTestHelper h) {
+        var world=h.getLevel();
+        var pos=pad(h,67).offset(3,0,3);
+        var bot=new Avatar(world,"FlintMiner",Vec3.atBottomCenterOf(pos.west()),false);
+        bot.join();
+        try {
+            var bag=new Bag(bot);
+            var registry=world.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT);
+            var silk=registry.getOrThrow(Enchantments.SILK_TOUCH);
+            var fortune=registry.getOrThrow(Enchantments.FORTUNE);
+            var gravel=Blocks.GRAVEL.defaultBlockState();
+            var silkShovel=new ItemStack(Items.DIAMOND_SHOVEL);
+            silkShovel.enchant(silk,1);
+            bag.inv.setItem(0,silkShovel);bag.inv.setSelectedSlot(0);
+            bag.tool(gravel);
+            if(!bot.getMainHandItem().isEmpty())h.fail("Should dig by hand when only Silk Touch is available");
+            bag.inv.setItem(1,new ItemStack(Items.IRON_SHOVEL));bag.inv.setSelectedSlot(0);
+            bag.tool(gravel);
+            if(!bot.getMainHandItem().is(Items.IRON_SHOVEL))h.fail("Plain shovel should beat Silk Touch for flint");
+
+            // Fortune III guarantees flint, even on this slower shovel.
+            var lucky=new ItemStack(Items.STONE_SHOVEL);
+            lucky.enchant(fortune,3);
+            bag.inv.setItem(2,lucky);bag.inv.setSelectedSlot(0);
+            world.setBlockAndUpdate(pos,gravel);
+            bag.tool(gravel);
+            if(!bot.getMainHandItem().is(Items.STONE_SHOVEL))h.fail("Skipped Fortune III for gravel");
+            if(bot.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL ||
+                    !bot.gameMode.destroyBlock(pos) || !world.getBlockState(pos).isAir())h.fail("Gravel break failed");
+            var drops=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(pos).inflate(1),e->e.isAlive());
+            if(drops.size()!=1 || !drops.getFirst().getItem().is(Items.FLINT) || drops.getFirst().getItem().getCount()!=1)
+                h.fail("Expected one real flint drop from gravel");
+            drops.getFirst().discard();
+
+            var silkPick=new ItemStack(Items.DIAMOND_PICKAXE);
+            var luckyPick=new ItemStack(Items.IRON_PICKAXE);
+            silkPick.enchant(silk,1);
+            luckyPick.enchant(fortune,3);
+            bag.inv.setItem(3,silkPick);bag.inv.setItem(4,luckyPick);bag.inv.setSelectedSlot(3);
+            var ore=Blocks.DIAMOND_ORE.defaultBlockState();
+            bag.tool(ore);
+            if(!bot.getMainHandItem().is(Items.IRON_PICKAXE) || !bot.hasCorrectToolForDrops(ore))
+                h.fail("Did not choose a suitable Fortune pick for diamond ore");
+            System.out.println("FLINT PASS Hand, plain shovel, Fortune III flint drop and Fortune diamond mining tool");
+        } finally {
+            bot.getInventory().clearContent();bot.retire();
+        }
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void miningAboveLava(GameTestHelper h) {
+        var world=h.getLevel();
+        var pos=pad(h,80).offset(3,0,3);
+        var bot=new Avatar(world,"LavaMiner",Vec3.atBottomCenterOf(pos.west(2)),false);
+        bot.join();bot.setOnGround(true);
+        var bag=new Bag(bot);
+        var hands=new Hands(bot,bag);
+        try {
+            bag.inv.setItem(0,new ItemStack(Items.DIAMOND_PICKAXE));bag.inv.setSelectedSlot(0);
+            world.setBlockAndUpdate(pos,Blocks.OBSIDIAN.defaultBlockState());
+            world.setBlockAndUpdate(pos.below(),Blocks.LAVA.defaultBlockState());
+            if(!hands.unsafe(pos) || hands.mine(pos) || hands.digging!=null || !world.getBlockState(pos).is(Blocks.OBSIDIAN))
+                h.fail("Started mining obsidian directly over lava");
+
+            var scan=new Survey(bot);
+            for(int i=0;i<40 && !scan.done;i++)
+                if(scan.seek(Survey.Find.OBSIDIAN,4,1)!=null)h.fail("Selected obsidian over lava");
+            if(!scan.done)h.fail("Survey did not finish");
+            world.setBlockAndUpdate(pos.below(),Blocks.STONE.defaultBlockState());
+            if(!hands.mine(pos) || hands.digging==null)h.fail("Safe start");
+            world.setBlockAndUpdate(pos.below(),Blocks.LAVA.defaultBlockState());
+            if(hands.mine(pos) || hands.digging!=null)h.fail("Kept digging after lava appeared");
+
+            world.setBlockAndUpdate(pos,Blocks.DIAMOND_ORE.defaultBlockState());
+            world.setBlockAndUpdate(pos.below(),Blocks.AIR.defaultBlockState());
+            world.setBlockAndUpdate(pos.below(2),Blocks.LAVA.defaultBlockState());
+            if(!hands.unsafe(pos) || hands.mine(pos) || hands.digging!=null || !world.getBlockState(pos).is(Blocks.DIAMOND_ORE))
+                h.fail("Started mining ore whose drops would fall through air into lava");
+
+            // A solid floor catches the drop even with lava farther down.
+            world.setBlockAndUpdate(pos.below(),Blocks.STONE.defaultBlockState());
+            world.setBlockAndUpdate(pos,Blocks.OBSIDIAN.defaultBlockState());
+            if(hands.unsafe(pos))h.fail("Solid floor did not make obsidian safe");
+            for(int step=0;step<250 && hands.mined==0;step++)
+                if(!hands.mine(pos))h.fail("Could not mine safe obsidian");
+            var drops=world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(pos).inflate(1),e->e.isAlive() && e.getItem().is(Items.OBSIDIAN));
+            if(hands.mined!=1 || !world.getBlockState(pos).isAir() || drops.size()!=1 || drops.getFirst().getItem().getCount()!=1)
+                h.fail("Expected one obsidian drop on the safe floor");
+            if(CastPortal.clearForLava(world,pos))h.fail("Would pour lava onto loose obsidian");
+            drops.getFirst().discard();
+            if(!CastPortal.clearForLava(world,pos))h.fail("Empty pour site stayed blocked");
+            System.out.println("LAVA PASS Avoided exposed and recessed lava, mined obsidian above solid stone");
+        } finally {
+            hands.stop();
+            world.setBlockAndUpdate(pos.below(2),Blocks.AIR.defaultBlockState());
+            world.setBlockAndUpdate(pos.below(),Blocks.STONE.defaultBlockState());
+            bot.getInventory().clearContent();bot.retire();
+        }
+        h.succeed();
+    }
+
+    @GameTest(maxTicks=190,skyAccess=true)
+    public void fenceDetour(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=pad(h,93).offset(0,0,2);
+        var goal=start.east(5);
+        // The enemy's eyes are visible over a fence, but its feet hover
+        // above a hole. A safe route goes south and then back around.
+        for(int z=-3;z<=1;z++)
+            world.setBlockAndUpdate(start.offset(1,0,z),Blocks.NETHER_BRICK_FENCE.defaultBlockState());
+        world.setBlockAndUpdate(goal.below(),Blocks.AIR.defaultBlockState());
+        var bot=new Avatar(world,"FenceWalker",Vec3.atBottomCenterOf(start),false);
+        bot.join();
+        var worker=new Worker(bot);
+        var aim=Vec3.atBottomCenterOf(goal).add(0,1.62,0);
+        boolean[] detoured={false};
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            worker.begin();
+            if(bot.getZ()>start.getZ()+1.85)detoured[0]=true;
+            if(bot.position().distanceToSqr(Vec3.atBottomCenterOf(goal))<=1.9*1.9 && bot.onGround()
+                    && Terrain.stand(world,bot.blockPosition()) && Terrain.clear(bot,aim)) {
+                bot.retire();
+                if(!detoured[0] || !world.getBlockState(start.east()).is(Blocks.NETHER_BRICK_FENCE))
+                    h.fail("Did not walk around the fence");
+                System.out.println("FENCE PASS Walked around a visible barrier to a safe attack position");
+                h.succeed();return;
+            }
+            worker.nav.approach(goal,1.9,aim,worker.hands);
+        });
+    }
+
+    @GameTest(maxTicks=200,skyAccess=true)
+    public void doorTravel(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=pad(h,106).south(3);
+        var oak=start.east(2);
+        var iron=start.east(6);
+        var button=iron.south().above().west();
+        var goal=start.east(9);
+        // A sealed one-wide corridor with a head-height recess for the button.
+        for(int x=-1;x<=10;x++)for(int y=-1;y<=2;y++)for(int z=-1;z<=1;z++)
+            if(x==-1 || x==10 || y==-1 || y==2 || z!=0)
+                world.setBlockAndUpdate(start.offset(x,y,z),Blocks.STONE.defaultBlockState());
+        for(var door:java.util.List.of(oak,iron)) {
+            var state=(door.equals(oak)?Blocks.OAK_DOOR:Blocks.IRON_DOOR).defaultBlockState()
+                    .setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.EAST);
+            world.setBlock(door,state,18);
+            world.setBlock(door.above(),state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF,DoubleBlockHalf.UPPER),18);
+        }
+        world.setBlockAndUpdate(button.west(),Blocks.AIR.defaultBlockState());
+        world.setBlockAndUpdate(button,Blocks.STONE_BUTTON.defaultBlockState()
+                .setValue(BlockStateProperties.ATTACH_FACE,AttachFace.WALL)
+                .setValue(BlockStateProperties.HORIZONTAL_FACING,Direction.WEST));
+        var bot=new Avatar(world,"DoorWalker",Vec3.atBottomCenterOf(start),false);
+        bot.join();
+        var worker=new Worker(bot);
+        boolean[] opened={false,false};
+        h.onEachTick(()->{
+            if(bot.isRemoved())return;
+            worker.begin();
+            worker.travel(goal,.45,false);
+            var wood=world.getBlockState(oak);
+            var metal=world.getBlockState(iron);
+            var press=world.getBlockState(button);
+            if(!wood.is(Blocks.OAK_DOOR) || !metal.is(Blocks.IRON_DOOR) || !press.is(Blocks.STONE_BUTTON)) {
+                bot.retire();h.fail("Door or button removed");return;
+            }
+            opened[0]|=wood.getValue(BlockStateProperties.OPEN);
+            opened[1]|=press.getValue(BlockStateProperties.POWERED) && metal.getValue(BlockStateProperties.POWERED)
+                    && metal.getValue(BlockStateProperties.OPEN);
+            boolean arrived=bot.blockPosition().equals(goal) && bot.onGround();
+            if(arrived || h.getTick()>=185) {
+                var status="doorTravel at "+bot.blockPosition().subtract(start)+" oak="+opened[0]+" button+iron="+opened[1];
+                bot.retire();
+                if(!arrived || !opened[0] || !opened[1]) {h.fail(status);return;}
+                System.out.println("DOOR PASS "+status);
+                h.succeed();
+            }
+        });
     }
 
     @GameTest(maxTicks=250,skyAccess=true)

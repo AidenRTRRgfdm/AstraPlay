@@ -1,10 +1,16 @@
 package dev.astraplay;
 
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
 import net.minecraft.core.NonNullList;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
@@ -27,6 +33,60 @@ public final class FullInventory {
     private NonNullList<ItemStack> items=empty();
     private EnumMap<EquipmentSlot,ItemStack> worn=new EnumMap<>(EquipmentSlot.class);
     private int itemTick=Integer.MIN_VALUE,gearTick=Integer.MIN_VALUE;
+
+    // ItemStack uses object identity. Moving a tool between hotbar slots
+    // preserves its ledger. A replacement of the same type starts its own.
+    // Keep no strong reference to items that have left the pack.
+    private final Map<ItemStack,Wear> picks=new WeakHashMap<>();
+    private static final class Wear {
+        final int initial;
+        final Map<UUID,Integer> miners=new HashMap<>();
+        int shown;
+        Wear(int damage){initial=shown=damage;}
+        int used(Avatar bot){return miners.getOrDefault(bot.getUUID(),initial);}
+    }
+
+    int used(Avatar bot,ItemStack stack) {
+        Wear record=picks.get(stack);
+        if(record==null || record.shown!=stack.getDamageValue())return stack.getDamageValue();
+        return record.used(bot);
+    }
+    boolean broken(Avatar bot,ItemStack stack) {
+        if(picks.isEmpty() || stack.isEmpty())return false;
+        Wear record=picks.get(stack);
+        return record!=null && record.shown==stack.getDamageValue() && record.used(bot)>=stack.getMaxDamage();
+    }
+    public static int damage(ItemStack tool,ServerPlayer player,int next) {
+        if(!(player instanceof Avatar bot) || bot.shared==null || !tool.is(ItemTags.PICKAXES)
+                || !tool.isDamageableItem())return next;
+        return bot.shared.wear(tool,bot,next);
+    }
+    private int wear(ItemStack tool,Avatar bot,int next) {
+        int current=tool.getDamageValue(),cost=next-current,max=tool.getMaxDamage();
+        if(cost<=0 || tool!=bot.getInventory().getSelectedItem())return next;
+        Wear record=picks.get(tool);
+        if(record==null || record.shown!=current) {
+            record=new Wear(current);
+            picks.put(tool,record);
+        }
+        int used=Math.min(max,record.used(bot)+cost);
+        record.miners.put(bot.getUUID(),used);
+        if(used==max) {
+            boolean exhausted=true;
+            for(var member:members)if(record.used(member)<max){exhausted=false;break;}
+            if(exhausted){picks.remove(tool);return max;}
+        }
+        // The real, withdrawable item's bar records the most wear by one
+        // miner. Keep a final use until the last miner is out as well.
+        record.shown=Math.min(max-1,Math.max(current,used));
+        return record.shown;
+    }
+    // Normal inventory clicks split a one-item stack into a new object.
+    void moved(ItemStack before,ItemStack after) {
+        if(before==after || !before.isEmpty() || after.isEmpty() || !after.is(ItemTags.PICKAXES))return;
+        var record=picks.remove(before);
+        if(record!=null && record.shown==after.getDamageValue())picks.put(after,record);
+    }
 
     private static NonNullList<ItemStack> empty() {
         return NonNullList.withSize(Inventory.INVENTORY_SIZE,ItemStack.EMPTY);

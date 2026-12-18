@@ -1,5 +1,17 @@
 # AstraPlay releases
 
+## 1.4.8 · Minecraft Java 1.21.11
+
+- Opening your world to friends and guests joining no longer stop existing groups or empty their inventories. Press **J → Enable for this world** before starting new groups while hosting.
+- New teams and Manhunts use **One inventory** automatically. **Edit bots** opens with **All bots** selected. **Inventory** opens the current group’s pack. Pick **Separate** in **Link packs** or use `/astra run 3 off` for individual packs.
+- **One inventory** tracks pickaxe wear separately for each bot. Hover over the cyan pane in a bot’s inventory to check its uses.
+- **Edit bots** stays open for effects, attributes, jobs and gear. You can apply several changes to one target or a whole group.
+- Teammates head for a lit Nether portal together, use its width and spread out at the exit. They look for safe positions around fortress walls and can bridge short gaps with blocks from their packs.
+- Bots can row a nearby empty boat or launch a boat from their inventory for a short water crossing. They can open doors and gates and use a reachable button or lever beside an iron door.
+- Miners skip blocks whose drops would fall into lava or fire. Portal builders check for loose items before pouring lava.
+- Bots avoid Silk Touch when digging for flint. They prefer Fortune for gravel and for mining diamonds, iron and coal with a suitable pickaxe.
+- **K** asks before stopping every group. Choose **Cancel** or press **Esc** to keep playing.
+
 ## 1.4.7 · Minecraft Java 1.21.11
 
 - **Link packs → One inventory** gives a group of bots a single shared inventory, including armor, offhand, tools and the hotbar.

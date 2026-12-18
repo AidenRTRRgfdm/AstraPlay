@@ -23,6 +23,20 @@ final class Terrain {
             || s.is(Blocks.COBWEB) || s.is(Blocks.WITHER_ROSE);
     }
 
+    // Check the fall path of a fresh drop. Stay in the loaded target column.
+    // A solid shelf over a lava lake is safe. An air gap over it is not.
+    static boolean burnsBelow(ServerLevel w, BlockPos p) {
+        var q=p.mutable();
+        while(q.getY()>w.getMinY()) {
+            q.move(Direction.DOWN);
+            var state=w.getBlockState(q);
+            if(state.isAir())continue;
+            if(state.getFluidState().is(FluidTags.LAVA) || state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE))return true;
+            if(state.getFluidState().is(FluidTags.WATER) || !state.getCollisionShape(w,q).isEmpty())return false;
+        }
+        return false;
+    }
+
     static boolean open(ServerLevel w, BlockPos p) {
         if (!w.isInWorldBounds(p) || !w.isLoaded(p)) return false;
         BlockState s = w.getBlockState(p);

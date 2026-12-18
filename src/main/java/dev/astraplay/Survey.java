@@ -119,7 +119,11 @@ final class Survey {
                             if(!rim)continue;
                         }
                         if(f==Find.WATER && !Terrain.open(world,p.above()))score+=55;
-                        if(f==Find.OBSIDIAN && world.getFluidState(p.below()).is(net.minecraft.tags.FluidTags.LAVA))score+=75;
+                        // Skip doomed drops now so a safer source can win this same search.
+                        if(switch(f) {
+                            case LOG,STONE,IRON,COAL,DIAMOND,GRAVEL,OBSIDIAN,HAY -> Terrain.burnsBelow(world,p);
+                            default -> false;
+                        })continue;
                         if (f==Find.LOG && absY>cy+4) score+=64;
                         if (absY<cy-1 && !Terrain.open(world,p.above())) score+=10;
                         if (score<nearest) { nearest=score; best=p; }

@@ -33,7 +33,8 @@ public final class AstraClient implements ClientModInitializer {
             AstraPlay.clientIntent(Minecraft.getInstance().getSingleplayerServer(),line));
         ClientTickEvents.START_CLIENT_TICK.register(mc->{
             while(stop.consumeClick()) {
-                if(AstraPlay.view().active()){Drive.takeBack();PlayerControls.release(mc);}
+                if(mc.screen==null && mc.player!=null && AstraPlay.local(mc.getSingleplayerServer()) && AstraPlay.view().active())
+                    mc.setScreen(new Panel(null));
             }
             PlayerControls.update(mc);
         });
@@ -84,7 +85,7 @@ public final class AstraClient implements ClientModInitializer {
         private String awaiting;
         private long deadline;
         private java.util.UUID leaderBeforeLoad;
-        private SupplyLink.Mode selected=SupplyLink.Mode.OFF,pendingLink=SupplyLink.Mode.OFF,savedLink=SupplyLink.Mode.OFF;
+        private SupplyLink.Mode selected=SupplyLink.Mode.OFF,pendingLink=SupplyLink.DEFAULT,savedLink=SupplyLink.DEFAULT;
         private int tab,target,stat,level=1,duration=1;
         private double value=0.1;
         private static final String[] DURATIONS={"60","300","1800","infinite"};
@@ -93,10 +94,33 @@ public final class AstraClient implements ClientModInitializer {
         private AstraPlay.View view;
         private static final int W=300,H=228;
 
+        private static final int CONFIRM_H=126;
+        private boolean confirming;
+        private Panel returnTo;
         Panel() { super(Component.literal("AstraPlay")); }
+        Panel(Panel previous) {
+            this();
+            confirming=true;
+            returnTo=previous;
+        }
+        private void cancelStop() {
+            minecraft.setScreen(AstraPlay.view().active()?returnTo:null);
+        }
+        private void confirmStop() {
+            if(AstraPlay.view().active() && AstraPlay.local(minecraft.getSingleplayerServer())) {
+                Drive.takeBack();
+                PlayerControls.release(minecraft);
+            }
+            onClose();
+        }
 
         @Override protected void init() {
-            x=(width-W)/2; y=(height-H)/2;
+            x=(width-W)/2; y=(height-(confirming?CONFIRM_H:H))/2;
+            if(confirming) {
+                add(12,91,135,23,"Cancel","",null,WHITE,this::cancelStop);
+                add(153,91,135,23,"Stop all","",null,CORAL,this::confirmStop);
+                return;
+            }
             games=AstraPlay.groups();
             if(games.isEmpty())groups=adding=false;
             view=adding?AstraPlay.blank():AstraPlay.view();
@@ -113,7 +137,7 @@ public final class AstraClient implements ClientModInitializer {
             if(groups && view.active()){
                 page=Math.clamp(page,0,Math.max(0,(games.size()-1)/4));
                 add(12,34,135,22,"New group","",null,CYAN,()->{
-                    groups=false;adding=true;pendingLink=SupplyLink.Mode.OFF;
+                    groups=false;adding=true;pendingLink=SupplyLink.DEFAULT;
                     ai=self=friends=crew=runAll=hunt=lethal=false;count=0;hunters=2;
                     rebuildWidgets();
                 });
@@ -227,18 +251,19 @@ public final class AstraClient implements ClientModInitializer {
                 add(124,160,23,18,"+","",null,count<MAX?CYAN:MUTED,()->{count=Math.min(MAX,count+1);rebuildWidgets();}).active=count<MAX;
                 add(38,160,83,18,(runAll?"Runners  ":"Helpers  ")+count,"",null,CYAN,this::team);
                 add(153,160,135,18,"Manhunt","",null,CORAL,()->{
-                    savedLink=pendingLink;pendingLink=SupplyLink.Mode.OFF;
+                    savedLink=pendingLink;pendingLink=SupplyLink.DEFAULT;
                     runners=java.util.List.of();pendingRunners=null;hunt=true;rebuildWidgets();
                 });
             } else {
                 add(12,95,135,23,view.paused()?"Resume":"Pause","",null,CYAN,()->send("pause"));
                 if(view.bots().isEmpty())add(153,95,135,23,"Toggle HUD","",null,LILAC,()->send("hud"));
                 else add(153,95,135,23,"Inventory","",null,CYAN,()->{
-                    if(view.bots().size()==1)send("inv "+view.bots().getFirst().name());
+                    if(!view.sharingMode().isEmpty())send("inv all");
+                    else if(view.bots().size()==1)send("inv "+view.bots().getFirst().name());
                     else {packs=true;botPage=0;rebuildWidgets();}
                 });
                 add(12,122,135,23,"Activity","",null,LILAC,this::activity);
-                if(!view.bots().isEmpty())add(153,122,135,23,"Edit bots","",null,0xffffcf78,()->{edit=true;resetStat();rebuildWidgets();});
+                if(!view.bots().isEmpty())add(153,122,135,23,"Edit bots","",null,0xffffcf78,()->{edit=true;tab=0;allBots=true;resetStat();rebuildWidgets();});
                 else add(153,122,135,23,"Details","",null,WHITE,()->send("status"));
                 if(view.canTeam()) {
                     int n=view.helpers().size()+view.pending();
@@ -306,7 +331,7 @@ public final class AstraClient implements ClientModInitializer {
             return SupplyLink.Mode.OFF;
         }
         private boolean linked(){return activeLink()!=SupplyLink.Mode.OFF;}
-        private String suffix(){return pendingLink==SupplyLink.Mode.OFF?"":" "+pendingLink.verb;}
+        private String suffix(){return pendingLink==SupplyLink.DEFAULT?"":" "+pendingLink.verb;}
         private void linkSettings(){
             selected=view.active()?activeLink():pendingLink;
             links=true;rebuildWidgets();
@@ -424,8 +449,9 @@ public final class AstraClient implements ClientModInitializer {
             var root=minecraft.getConnection().getCommands().getRoot();
             return root.getChild(tab==0?"effect":"attribute")!=null;
         }
+        // Editing a value must keep the same panel, target and pending settings.
+        private void editCommand(String command) { vanilla("astra "+command); }
         private void vanilla(String command) {
-            onClose();
             if(minecraft.player!=null && AstraPlay.local(minecraft.getSingleplayerServer()))
                 minecraft.player.connection.sendCommand(command);
         }
@@ -435,7 +461,7 @@ public final class AstraClient implements ClientModInitializer {
             String id=who.id().toString();
             var enabled=view.bots().size()>1;
             add(12,33,46,19,"Prev","",null,enabled?MUTED:0xff56627a,()->changeTarget(-1)).active=enabled;
-            String pickerLabel=allBots?"All "+view.bots().size()+" bots":who.name()+(tab==2?"  •  "+who.armor()+" armor":"");
+            String pickerLabel=allBots?"All "+view.bots().size()+(enabled?" bots":" bot"):who.name()+(tab==2?"  •  "+who.armor()+" armor":"");
             add(62,33,tab==2?176:106,19,pickerLabel,"",null,allBots?0xffffcf78:WHITE,()->{
                 packs=true;botPage=target/PER_PAGE;rebuildWidgets();
             }).active=enabled;
@@ -444,7 +470,7 @@ public final class AstraClient implements ClientModInitializer {
             add(12,56,61,19,"Effects","",null,CYAN,()->{tab=0;rebuildWidgets();}).chosen=tab==0;
             add(76,56,75,19,"Attributes","",null,LILAC,()->{tab=1;resetStat();rebuildWidgets();}).chosen=tab==1;
             add(154,56,51,19,who.number()==0?"Gear":"Jobs","",null,0xffffcf78,()->{tab=2;allBots=false;rebuildWidgets();}).chosen=tab==2;
-            add(208,56,80,19,"Inventory","",null,CYAN,()->send("inv "+who.name()));
+            add(208,56,80,19,"Inventory","",null,CYAN,()->send(allBots && !view.sharingMode().isEmpty()?"inv all":"inv "+who.name()));
             add(153,197,135,21,"Back","",null,WHITE,()->{edit=false;allBots=false;rebuildWidgets();});
             if(tab==2) {
                 int yGear=who.number()==0?104:175;
@@ -453,20 +479,20 @@ public final class AstraClient implements ClientModInitializer {
                 for(int i=0;i<modes.length;i++){
                     String mode=modes[i].equals("Full iron")?"full":modes[i].toLowerCase(java.util.Locale.ROOT);
                     add(12+(bw+6)*i,yGear,bw,18,modes[i]+" gear","",null,CYAN,
-                        ()->send("armor "+mode+" "+who.name())).chosen=who.gear().equalsIgnoreCase(mode);
+                        ()->editCommand("armor "+mode+" "+who.name())).chosen=who.gear().equalsIgnoreCase(mode);
                 }
                 if(who.number()==0){
                     if(view.canTeam() && !view.self() && view.bots().size()>1)
-                        add(12,197,135,21,"Remove leader","",null,CORAL,()->send("remove leader"));
+                        add(12,197,135,21,"Remove leader","",null,CORAL,()->editCommand("remove leader"));
                     return;
                 }
-                add(153,79,65,18,"All Auto","",null,CYAN,()->send("role all auto"));
-                add(222,79,66,18,"All run","",null,LILAC,()->send("role all speedrunner"));
-                add(12,197,135,21,"Remove "+who.name(),"",null,CORAL,()->send("remove "+who.number()));
+                add(153,79,65,18,"All Auto","",null,CYAN,()->editCommand("role all auto"));
+                add(222,79,66,18,"All run","",null,LILAC,()->editCommand("role all speedrunner"));
+                add(12,197,135,21,"Remove "+who.name(),"",null,CORAL,()->editCommand("remove "+who.number()));
                 String[] jobs={"Auto","Wood","Miner","Food","Guard","Speedrunner"};
                 for(int i=0;i<jobs.length;i++) {
                     String job=jobs[i];
-                    add(12+141*(i%2),101+(i/2)*24,135,20,job,"",null,CYAN,()->send("role "+who.number()+" "+job.toLowerCase(java.util.Locale.ROOT))).chosen=who.job().equals(job);
+                    add(12+141*(i%2),101+(i/2)*24,135,20,job,"",null,CYAN,()->editCommand("role "+who.number()+" "+job.toLowerCase(java.util.Locale.ROOT))).chosen=who.job().equals(job);
                 }
                 return;
             }
@@ -478,11 +504,11 @@ public final class AstraClient implements ClientModInitializer {
                 for(int i=0;i<EFFECTS.length;i++) {
                     var e=EFFECTS[i];
                     add(12+94*(i%3),102+(i/3)*23,88,20,e.name(),"",null,WHITE,()->{
-                        if(allBots)send("all effect "+e.id()+" "+(duration==3?"0":DURATIONS[duration])+" "+level);
+                        if(allBots)editCommand("all effect "+e.id()+" "+(duration==3?"0":DURATIONS[duration])+" "+level);
                         else vanilla("effect give "+id+" minecraft:"+e.id()+" "+DURATIONS[duration]+" "+(level-1));
                     });
                 }
-                add(12,197,135,21,allBots?"Clear all effects":"Clear effects","",null,CORAL,()->{if(allBots)send("all effect clear");else vanilla("effect clear "+id);});
+                add(12,197,135,21,allBots?"Clear all effects":"Clear effects","",null,CORAL,()->{if(allBots)editCommand("all effect clear");else vanilla("effect clear "+id);});
             } else {
                 for(int i=0;i<STATS.length;i++) {
                     int ix=i;
@@ -491,8 +517,8 @@ public final class AstraClient implements ClientModInitializer {
                 add(12,148,31,20,"-","",null,CYAN,()->changeValue(-1));
                 add(257,148,31,20,"+","",null,CYAN,()->changeValue(1));
                 String command="attribute "+id+" minecraft:"+STATS[stat].id()+" base ";
-                add(12,172,276,20,allBots?"Apply to all bots":"Apply attribute","",null,CYAN,()->{if(allBots)send("all attribute "+STATS[stat].id()+" "+formatted());else vanilla(command+"set "+formatted());});
-                add(12,197,135,21,allBots?"Reset for all":"Reset attribute","",null,CORAL,()->{if(allBots)send("all attribute "+STATS[stat].id()+" reset");else vanilla(command+"reset");});
+                add(12,172,276,20,allBots?"Apply to all bots":"Apply attribute","",null,CYAN,()->{if(allBots)editCommand("all attribute "+STATS[stat].id()+" "+formatted());else vanilla(command+"set "+formatted());});
+                add(12,197,135,21,allBots?"Reset for all":"Reset attribute","",null,CORAL,()->{if(allBots)editCommand("all attribute "+STATS[stat].id()+" reset");else vanilla(command+"reset");value=STATS[stat].base();});
             }
         }
         private boolean wideList(){return view.mode().equals("Manhunt") || view.helpers().size()>3;}
@@ -524,7 +550,7 @@ public final class AstraClient implements ClientModInitializer {
         private void activity(){showLog(false,false);}
         private double wheel;
         @Override public boolean mouseScrolled(double mx,double my,double dx,double dy){
-            if(links || !packs && !log && !skins && pendingRunners==null || dy==0)return super.mouseScrolled(mx,my,dx,dy);
+            if(confirming || links || !packs && !log && !skins && pendingRunners==null || dy==0)return super.mouseScrolled(mx,my,dx,dy);
             // Accumulate small trackpad deltas to avoid skipping several pages.
             if(dy*wheel<0)wheel=0;
             wheel+=dy;
@@ -567,7 +593,12 @@ public final class AstraClient implements ClientModInitializer {
         }
 
         @Override public boolean keyPressed(KeyEvent e) {
-            if(stop.matches(e) && AstraPlay.view().active()){Drive.takeBack();onClose();return true;}
+            if(confirming) {
+                if(e.key()==GLFW.GLFW_KEY_ESCAPE){cancelStop();return true;}
+                if(stop.matches(e))return true;
+                return super.keyPressed(e);
+            }
+            if(stop.matches(e) && AstraPlay.view().active()){minecraft.setScreen(new Panel(this));return true;}
             if(key.matches(e)) {onClose();return true;}
             return super.keyPressed(e);
         }
@@ -579,6 +610,10 @@ public final class AstraClient implements ClientModInitializer {
             super.tick();
             if(minecraft==null || minecraft.player==null || !minecraft.player.isAlive() ||
                 !AstraPlay.local(minecraft.getSingleplayerServer())) {onClose();return;}
+            if(confirming) {
+                if(!AstraPlay.view().active())onClose();
+                return;
+            }
             if(awaiting!=null){
                 if(AstraPlay.needsPermission(minecraft.getSingleplayerServer()) ||
                         leaderBeforeLoad!=null && !leaderBeforeLoad.equals(AstraPlay.view().player())){
@@ -609,14 +644,16 @@ public final class AstraClient implements ClientModInitializer {
                 enable!=AstraPlay.needsPermission(minecraft.getSingleplayerServer());
             if(!changed)for(int i=0;i<view.bots().size();i++)
                 if(!next.bots().get(i).id().equals(view.bots().get(i).id())){changed=true;break;}
+            if(!changed && edit && !packs && tab==2 && target<next.bots().size()
+                    && !view.bots().get(target).equals(next.bots().get(target)))changed=true;
             if(changed) {
-                if(view.active() && !next.active()){crew=false;edit=false;hunt=false;friends=false;links=false;packs=false;pendingRunners=null;pendingLink=SupplyLink.Mode.OFF;}
+                if(view.active() && !next.active()){crew=false;edit=false;hunt=false;friends=false;links=false;packs=false;pendingRunners=null;pendingLink=SupplyLink.DEFAULT;}
                 if(edit && target<view.bots().size()) {
                     var id=view.bots().get(target).id();
                     target=0;
                     for(int i=0;i<next.bots().size();i++)if(next.bots().get(i).id().equals(id))target=i;
                     view=next;
-                    resetStat();
+                    if(!next.bots().isEmpty() && !next.bots().get(target).id().equals(id))resetStat();
                 }
                 rebuildWidgets();
             } else {
@@ -639,9 +676,10 @@ public final class AstraClient implements ClientModInitializer {
         }
 
         @Override public void render(GuiGraphics g,int mx,int my,float dt) {
-            g.fill(x-2,y-2,x+W+2,y+H+3,0xb4070911);
-            g.fill(x-1,y-1,x+W+1,y+H+1,0xff3b4963);
-            g.fill(x,y,x+W,y+H,BG);
+            int h=confirming?CONFIRM_H:H;
+            g.fill(x-2,y-2,x+W+2,y+h+3,0xb4070911);
+            g.fill(x-1,y-1,x+W+1,y+h+1,0xff3b4963);
+            g.fill(x,y,x+W,y+h,BG);
             g.fill(x,y,x+W,y+29,0xff1a2438);
             g.fill(x,y,x+W,y+2,CYAN);
             g.fill(x+19,y+7,x+21,y+24,CYAN);
@@ -650,6 +688,16 @@ public final class AstraClient implements ClientModInitializer {
             g.fill(x+19,y+14,x+21,y+16,WHITE);
             g.fill(x+25,y+8,x+28,y+11,LILAC);
             g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
+            if(confirming) {
+                var live=AstraPlay.groups();
+                String count=live.size()==1?"1 group":live.size()+" groups";
+                line(g,count,W-13-font.width(count),11,MUTED,116);
+                line(g,"Stop all groups?",13,40,WHITE,274);
+                line(g,"This removes all AstraPlay bots and ends",13,58,MUTED,274);
+                line(g,"any control of your character.",13,70,MUTED,274);
+                super.render(g,mx,my,dt);
+                return;
+            }
             String top=skins || awaiting!=null?"Bot skins":links?"Link packs":groups?"Groups":adding && !hunt && !crew?"New group":edit?"Edit bots":packs?"Inventory":log?"Activity":crew?"Team":view.active()?view.mode():hunt?"Manhunt":hosted?"Hosting":"Single-player";
             if(hunt && !view.active() && !enable && pendingRunners!=null)top="Manhunt runners";
             if(packs && !links && !edit && activeLink()==SupplyLink.Mode.FULL)top=SupplyLink.Mode.FULL.label;
@@ -694,7 +742,7 @@ public final class AstraClient implements ClientModInitializer {
                 else if(view.active())line(g,"Shared items used   "+view.sharedItems(),13,148,MUTED,274);
                 else line(g,"Switching off leaves items where they are.",13,162,MUTED,274);
             } else if(groups){
-                if(games.size()<4)line(g,"Select a group to manage it. "+stop.getTranslatedKeyMessage().getString()+" stops all.",13,177,MUTED,274);
+                if(games.size()<4)line(g,"Select a group to manage it. "+stop.getTranslatedKeyMessage().getString()+" asks before stopping.",13,177,MUTED,274);
             } else if(packs){
                 int pages=(view.bots().size()+PER_PAGE-1)/PER_PAGE;
                 if(edit || view.sharingMode().isEmpty())line(g,edit?"Choose a bot":minecraft.player.isSpectator()?"Inventory • view only":"Inventory • drag or shift-click",13,36,CYAN,205);
@@ -770,10 +818,10 @@ public final class AstraClient implements ClientModInitializer {
                 else line(g,hunters>10?"Spawns in batches. Large hunts can cause lag.":"Real world changes. Other damage can kill.",13,176,0xffffcc8c,274);
             } else if(enable) {
                 line(g,"Play with friends",13,43,WHITE,275);
-                line(g,"You are hosting this world.",13,61,CYAN,275);
+                line(g,view.active()?"Your existing groups are still here.":"You are hosting this world.",13,61,CYAN,275);
                 line(g,"Only you can start bots or control your player.",13,78,MUTED,275);
                 line(g,"Friends accept duel and Manhunt invites in chat.",13,91,MUTED,275);
-                line(g,"Use /astra share off to disable hosting mode.",13,109,MUTED,275);
+                line(g,"/astra share off stops all current groups.",13,109,MUTED,275);
                 line(g,"Runs change terrain and use real items.",13,168,0xffffcc8c,275);
             } else if(friends && !view.active()) {
                 line(g,"Choose a friend in your world to invite.",13,35,WHITE,275);
@@ -781,9 +829,9 @@ public final class AstraClient implements ClientModInitializer {
             } else if(!view.active()) {
                 line(g,ai?"Codex • 12 calls max per team, 1 per duel":CreatorSkins.selected>=0?"First bot • "+CreatorSkins.name(CreatorSkins.selected,0)+"_Bot":"Offline • No model requests",13,80,ai?LILAC:MUTED,275);
                 String stopKey=stop.getTranslatedKeyMessage().getString();
-                String reminder=self?"Your items and HP • "+stopKey+" or WASD to take back control":"Runs change terrain. Duels use real HP and gear.";
-                if(count>0)reminder=self?"Your items and HP • helpers skip duels • "+stopKey+" stops":"Helpers skip duels • runs change your world.";
-                if(pendingLink!=SupplyLink.Mode.OFF)reminder="Packs • "+pendingLink.label+"   /   "+stopKey+" stops all bots";
+                String reminder=self?"Your items and HP • WASD to take back control":"Runs change terrain. Duels use real HP and gear.";
+                if(count>0)reminder=self?"Your items and HP • helpers skip duels":"Helpers skip duels • runs change your world.";
+                if(pendingLink!=SupplyLink.Mode.OFF && !self)reminder="Packs • "+pendingLink.label+"   /   "+stopKey+" to confirm stop";
                 line(g,reminder,13,184,0xffffcc8c,276);
             } else {
                 line(g,view.activity(),13,37,WHITE,274);
@@ -793,12 +841,12 @@ public final class AstraClient implements ClientModInitializer {
                 line(g,"XYZ  "+view.where(),13,79,MUTED,full?190:274);
                 if(full)line(g,SupplyLink.Mode.FULL.label,287-font.width(SupplyLink.Mode.FULL.label),79,LILAC,82);
                 String extra=view.paused()?"Actions paused. The world still runs.":view.canWatch()?"Watch uses spectator mode.":
-                    view.self()?stop.getTranslatedKeyMessage().getString()+" or WASD returns control to you.":view.stage().isBlank()?"Stop removes the bot from this world.":"Last milestone • "+view.stage();
-                if(view.canTeam() && !view.paused())extra=view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered • "+stop.getTranslatedKeyMessage().getString()+" stops";
+                    view.self()?"WASD returns control to you.":view.stage().isBlank()?"Stop removes the bot from this world.":"Last milestone • "+view.stage();
+                if(view.canTeam() && !view.paused())extra=view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered • "+stop.getTranslatedKeyMessage().getString()+" to confirm stop";
                 if(!view.canTeam()){
-                if(view.mode().equals("Manhunt"))line(g,"Hunt • "+stop.getTranslatedKeyMessage().getString()+" stops",13,179,MUTED,160);
+                if(view.mode().equals("Manhunt"))line(g,"Hunt • "+stop.getTranslatedKeyMessage().getString()+" to confirm stop",13,179,MUTED,160);
                 else if(view.canWatch())line(g,view.helpers().size()+" helpers",13,179,MUTED,130);
-                else if(!view.bots().isEmpty())line(g,view.canTeam()?view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered":"One-on-one • "+stop.getTranslatedKeyMessage().getString()+" stops",13,179,MUTED,182);
+                else if(!view.bots().isEmpty())line(g,view.canTeam()?view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered":"One-on-one • "+stop.getTranslatedKeyMessage().getString()+" to confirm stop",13,179,MUTED,182);
                 else line(g,extra,13,180,MUTED,274);
                 }
             }

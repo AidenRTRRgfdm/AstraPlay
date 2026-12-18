@@ -25,6 +25,7 @@ final class Recovery {
     }
     boolean check(Runner runner,boolean digAllowed){
         int t=bot.tickCount;
+        if(w.boat.riding() || w.bridge.busy()){clear();return false;}
         if(until>t && waypoint!=null){
             if(waypoint.distSqr(bot.blockPosition())>1.0){
                 w.action="Unsticking • new approach";
