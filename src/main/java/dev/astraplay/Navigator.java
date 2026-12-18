@@ -79,7 +79,7 @@ final class Navigator {
         int budget=helper?95:220;
         long end=System.nanoTime()+(helper?540_000L:1_350_000L);
         while (!heap.isEmpty() && --budget>=0) {
-            if((budget&15)==0 && System.nanoTime()>end && near!=root)break;
+            if((budget&15)==0 && System.nanoTime()>end && (near!=root || helper))break;
             Node cur=heap.poll();
             BlockPos p=cur.pos();
             if (best.get(p)<cur.cost()) continue;
@@ -182,7 +182,8 @@ final class Navigator {
         Drive.look(bot,Vec3.atBottomCenterOf(next).add(0,bot.getEyeHeight()-0.10,0));
         boolean sprint=aim==null && route.size()>2 && delta.y>=-0.1 && !bot.isInWater();
         double input=route.size()>1?1:Math.min(.95,Math.max(.18,d*1.4));
-        if(route.size()<=2 || jump || bot.horizontalCollision)Drive.step(bot,delta,input,jump);
+        if(route.size()<=2 || jump || bot.horizontalCollision || !bot.onGround() && !bot.isInWater() ||
+                Math.abs(delta.y)>.45)Drive.step(bot,delta,input,jump);
         else Drive.steer(bot,delta,input,sprint,jump);
         if(delta.y< -0.55 && bot.isInWater())Drive.submerge(bot);
         return true;

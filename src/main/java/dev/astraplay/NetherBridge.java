@@ -53,7 +53,13 @@ final class NetherBridge {
     }
 
     boolean tryCross(BlockPos goal) {
-        if(!(worker.bot instanceof Avatar a) || a.practice || a.level().dimension()!=Level.NETHER)return false;
+        return worker.bot.level().dimension()==Level.NETHER && cross(goal);
+    }
+    boolean tryStronghold(BlockPos goal) {
+        return worker.bot.level().dimension()==Level.OVERWORLD && cross(goal);
+    }
+    private boolean cross(BlockPos goal) {
+        if(!(worker.bot instanceof Avatar a) || a.practice)return false;
         if(!busy())clear();
         if(support==null && !plan(goal))return false;
         var world=a.level();
@@ -75,7 +81,7 @@ final class NetherBridge {
             if(delta.horizontalDistance()<.23) {
                 support=next;
                 if(next.equals(landing)){clear();worker.nav.reset();}
-            } else Drive.steer(a,delta,.42,false,false);
+            } else Drive.step(a,delta,.42,false);
             return true;
         }
         if(!world.getBlockState(next).isAir()){clear();return false;}
@@ -86,7 +92,7 @@ final class NetherBridge {
             Drive.sneak(a,true);
             // A player must peek over the edge to see its side. Never step
             // beyond the sneaking margin while the next tile is missing.
-            if(!placed && delta.horizontalDistance()>.39)Drive.steer(a,delta,.22,false,false);
+            if(!placed && delta.horizontalDistance()>.39)Drive.step(a,delta,.22,false);
             if(placed)worker.nav.reset();
             return true;
         }

@@ -50,7 +50,7 @@ final class Avatar extends ServerPlayer {
                 net.minecraft.network.chat.Component.literal("[BOT] "+appearance.creator());
     }
     boolean helper;
-    // Only the few steps through a crowded portal need a no-shove window.
+    // Short no-shove windows for crowded crossings and narrow passages.
     private int crossingUntil=-1;
     private boolean endQueue;
     void crossing(){crossingUntil=tickCount+6;}
