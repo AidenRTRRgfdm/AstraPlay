@@ -69,6 +69,7 @@ final class Smelting {
         setup=t-TaskState.number(d,"Age",231);
         side=TaskState.pos(d,"Side",bot,6);workUntil=TaskState.until(d,"Work",t,5);
         restoreUntil=t+60;
+        if(busy() && bag.link!=null)bag.link.restoreSmelt(bot,this);
     }
 
     private AbstractFurnaceBlockEntity furnace(int i) {
@@ -92,11 +93,26 @@ final class Smelting {
         else if(i==0 && w.hands.digging==null)w.explore();
         return stations[i]!=null;
     }
+    // Hand off the order, never the contents. The world owns the furnace slots.
+    boolean takeOver(Smelting old){
+        if(!old.busy() || old.bot.level()!=bot.level() || old.stations[0]==null)return false;
+        for(int i=0;i<old.stations.length;i++){
+            var p=old.stations[i];
+            if(p!=null && (p.distSqr(bot.blockPosition())>18*18 || old.furnace(i)==null))return false;
+        }
+        int jobs=batches,dual=parallel,work=sideWork;
+        loadTask(old.saveTask());
+        batches=jobs;parallel=dual;sideWork=work;
+        if(!busy())return false;
+        old.clear();return true;
+    }
+
     boolean start(int need){
-        if(busy())return advance();
+        if(busy())return advance() && bag.count(Items.IRON_INGOT)>=need;
         int count=need-bag.count(Items.IRON_INGOT);
         if(count<=0)return true;
-        if(bag.link!=null && !bag.link.claimSmelt(bot)){support(count);return false;}
+        if(bag.link!=null && !bag.link.claimSmelt(bot,this)){support(count);return false;}
+        if(busy())return advance() && bag.count(Items.IRON_INGOT)>=need;
         supportOre=null;
         for(int i=0;i<2;i++){
             if(furnace(i)==null || stations[i].distSqr(bot.blockPosition())>18*18)stations[i]=null;
@@ -171,7 +187,7 @@ final class Smelting {
 
     private void approach(int i) {
         w.action="Returning to furnace "+(i+1);
-        if(!w.travel(stations[i],1.25,false) || ++misses[i]>160){
+        if(++misses[i]>160 || !w.travel(stations[i],1.25,false)){
             w.nav.reset();
             if(misses[i]>160){stations[i]=null;misses[i]=0;goal=0;}
         }
@@ -188,7 +204,10 @@ final class Smelting {
 
     boolean advance() {
         if(!busy())return true;
-        if(bag.link!=null)bag.link.claimSmelt(bot);
+        if(bag.link!=null && !bag.link.claimSmelt(bot,this)){
+            w.action="Waiting for team furnace";
+            return false;
+        }
         int now=bot.tickCount;
         if(now<restoreUntil){
             for(BlockPos p:stations)if(p!=null && !bot.level().isLoaded(p)){
