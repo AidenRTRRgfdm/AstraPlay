@@ -1,5 +1,11 @@
 # AstraPlay releases
 
+## 1.5.5 · Minecraft Java 1.21.11
+
+- Press **J → Goal** or enter `/astra goal` to open a prompt with Tab suggestions. Try `get 8 logs`, `explore north` or `protect me`.
+- Check a temporary goal with `/astra goal status`. Cancel it with `/astra goal clear`. Invalid instructions leave the previous goal in place.
+- In a GPT-6.3 Astra group, `/astra goal ai` followed by text sends a one-time strategy preference with the next game summary. The existing session limit still applies.
+
 ## 1.5.4 · Minecraft Java 1.21.11
 
 - **Play as me → Explore** can walk on solid leaves. When your feet straddle a gap in the canopy, it crouches onto a supporting leaf before turning. If you stay blocked on foot for about a second, Explore tries another direction.

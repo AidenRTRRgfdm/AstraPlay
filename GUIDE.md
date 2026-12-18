@@ -1,11 +1,11 @@
-# AstraPlay 1.5.4
+# AstraPlay 1.5.5
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.4.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.5.5.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -15,7 +15,7 @@ The bots mine, place blocks, use buckets, eat and fight in your actual world. St
 Use **Save and Quit**. Reopen the same world with the same Minecraft account. Active local groups resume after your client loads. If you paused a group, select it in **J → Groups** and press **Resume** when you want it moving again. The bots do no work while the world is closed.
 
 - Bots return to their saved dimensions and positions with their names, skins, armor, offhand, inventory, effects and attributes. **One inventory** keeps a single pack per group and remembers each miner’s pickaxe wear.
-- Bots keep their jobs, goals and progress, including furnace batches and partial portals. They check the blocks again and find a fresh path. Breaking a block starts over if you quit mid-swing.
+- Bots keep their jobs and speedrun progress, including furnace batches and partial portals. They check the blocks again and find a fresh path. Breaking a block starts over if you quit mid-swing.
 - **Play as me** and **GPT-6.3 Astra** groups return paused. Use **J → Resume** to hand over your controls or allow further planner calls. The call count carries over.
 - Manhunt keeps the starting line, chase progress and respawn timers. Only the host returns as a runner. If the host had been eliminated, the hunt returns paused with a fresh start line. Start a new friend hunt to invite guests again. Friend duels and pending invites end on disconnect.
 - Choose **K → Stop all** only when you want to remove every group. The next save records that choice. Hosting a world or inviting friends keeps your current teams.
@@ -135,10 +135,10 @@ Restart the launcher. Choose **J → GPT-6.3 Astra** before starting your mode. 
 ## How the bots play
 
 * **Local** uses Java behavior rules, pathfinding and Minecraft's server ticks. Start with two or three helpers if you get lag. Try 12 chunks of render distance, 6 simulation distance and a 60 FPS cap. More groups and generated terrain cost more CPU and memory.
-* **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. It omits chat, player names, world seed and exact coordinates. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
+* **GPT-6.3 Astra** optionally asks your signed-in Codex CLI for strategy. It sends a short game-state summary such as health, armor, nearby enemy count, resources and progress. The automatic summary omits chat, player names, world seed and exact coordinates. Only an explicit `/astra goal ai` adds your prompt text. Minecraft handles movement and actions locally. Each group can use up to 12 Codex requests, or one for a duel. Requests can count toward your usage. An unavailable planner falls back to Local. These are temporary Codex runs, so the sidebar will not show a separate conversation.
 * Auto workers hand over supplies, use different targets and guard the portal builder. Once the frame lights and the leader heads in, helpers use the whole doorway together. They walk to it and wait for the normal portal timer. Distance and terrain can stagger arrivals. Runners can split iron across two furnaces and use the wait to craft or mine nearby. A blocked speedrunner tries a new approach after about 60 ticks of checking for progress. A teammate picking up items in **One inventory** leaves that timer running. Slow block breaks and active smelting still count as progress. Bots steer more smoothly on tight steps.
 * With 10 obsidian and flint and steel in **One inventory**, one builder gets priority to build the frame before anyone searches for lava. Otherwise runners can cast a frame at a large lava pool with water, support blocks and a dry bank, or mine obsidian with a diamond pick.
-* With structure generation enabled, the host uses Minecraft’s built-in structure search and the world seed to locate a Nether fortress. Nearby runners in the same group share the result. Astra never receives the seed. If the search is unavailable or finds nothing, runners explore locally. A location gives them a direction, and terrain can still block the route.
+* With structure generation enabled, the host uses Minecraft’s built-in structure search and the world seed to locate a Nether fortress. Nearby runners in the same group share the result. The mod keeps the seed out of the summary. If the search is unavailable or finds nothing, runners explore locally. A location gives them a direction, and terrain can still block the route.
 * In the Nether, runners walk, dig and bridge to reach the fortress. They can dig stairs toward a fortress or spawner below them before chasing distant blazes. They can get around fences and bridge gaps of up to 12 blocks with enough supplies and a safe landing. They may mine player-built fortress walls. Once they have 13 Eyes of Ender, they head back to the portal.
 * Bots swim up for air, look for a bank they can climb and resume their task on land. For short, straight crossings they can use a nearby empty boat or launch a regular boat from their pack. They leave it in the water when they get out. Keep boats you want left alone named or leashed.
 * Bots can open wooden doors and fence gates in their path. At iron doors they check for a reachable button or lever attached to the door or a neighbouring block. Complex redstone puzzles can still block a route.
@@ -171,6 +171,32 @@ Host your own integrated world with Essential. Current groups keep their bots, i
 Hunters split as evenly as possible. For three runners, choose six hunters to get two per runner. With fewer hunters than runners, the hunters rotate targets every ten seconds. When someone is knocked out or dies, the remaining runners keep playing. All runners must go down for a hunter victory by elimination. A dragon kill by any runner wins for the team. A guest runner can use `/astra stop` to end the hunt.
 
 To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using their exact usernames, separated by commas without spaces. Add `survival` for normal death rules. The optional `bots`, `all` or `full` pack setting comes last. Friends' backpacks always stay private. Minecraft's chat length limits the number of names in one invite. The selector warns you if you need to pick fewer friends.
+
+## Give a goal
+
+Start a group, then press **J → Goal** or type `/astra goal` and press Enter. Chat opens with the command filled in. Add one instruction and press Enter again. Press Tab for examples.
+
+- `/astra goal get 8 logs` asks the leader to collect eight more logs.
+- `/astra goal explore north` starts exploring north. Terrain can change the route.
+- `/astra goal status` checks progress. `/astra goal clear` cancels the order and resumes the selected mode.
+
+These prompts work locally. In a GPT-6.3 Astra group, `/astra goal ai focus on food while low on health` sends your words to the host’s Codex CLI for one strategy decision. It counts toward the group’s request limit. Leave private information out of the prompt.
+
+### What you can ask for
+
+Only the host can give orders. Select a group with **J → Groups**. In Speedrun, Follow, Explore and Guard, the leader handles your request while helpers keep their jobs. In **Play as me**, the order controls your character. Press a movement key to take over. Paused groups wait for **Resume**.
+
+| Try this after `/astra goal` | What happens |
+| --- | --- |
+| `get 8 logs`, `find food`, `mine 3 iron`, `mine 16 stone`, `mine 2 diamonds` | Gather 1–64 more items. The count tracks the increase in available supplies, so shared packs count and spending items can slow progress. Mining requires an appropriate pickaxe. Stone and diamonds need one without Silk Touch. |
+| `go to 100 64 -30` | Walk toward absolute X Y Z coordinates in this dimension. Replace the example with a reachable spot. In Follow, stay within 125 blocks of the host. |
+| `explore northwest`, `protect me`, `follow me` | Explore in a compass direction, guard against nearby threats or follow the host. Following requires a separate bot. |
+| `beat the game`, `progress`, `scout`, `stock_wood`, `forage`, `defend` | Use a speedrun priority in Speedrun or Manhunt. Hunters still chase nearby runners. |
+| `balanced`, `rush`, `counter`, `flank`, `retreat` | Choose a combat stance. Duels accept stances, status and clear. |
+
+Orders for gathering and coordinates run for up to two minutes of play. Exploring, guarding and following run for 30 seconds. The leader then returns to the usual mode. These temporary tasks end on world reload or a change of leader. A valid new order replaces the previous one. An unrecognized request leaves it in place.
+
+Local recognizes one supported instruction at a time. The optional `ai` prefix accepts up to 240 characters for a strategy suggestion. Astra can choose existing speedrun priorities, directions or combat stances for the current mode. It cannot run arbitrary commands or add new actions. Minecraft may keep commands in its history.
 
 ## Optional chat shortcuts
 
