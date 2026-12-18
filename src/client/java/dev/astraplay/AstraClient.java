@@ -24,6 +24,8 @@ import static dev.astraplay.BotEdits.EFFECTS;
 public final class AstraClient implements ClientModInitializer {
     private static KeyMapping key,stop;
     private static void prompt(Minecraft mc) {
+        if(mc.player!=null && AstraPlay.view().ai())mc.player.displayClientMessage(
+            Component.literal("Free-form requests go to Astra • omit private details"),false);
         mc.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/astra goal ",false));
     }
 
