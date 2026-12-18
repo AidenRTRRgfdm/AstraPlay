@@ -301,17 +301,22 @@ public final class AstraClient implements ClientModInitializer {
             });
             add(223,195,65,23,"Back","",null,WHITE,()->{skins=false;rebuildWidgets();});
         }
-        private boolean linked(){return view.sharingMode().equals("bots") || view.sharingMode().equals("all");}
+        private SupplyLink.Mode activeLink(){
+            for(var mode:SupplyLink.Mode.values())if(mode.verb.equals(view.sharingMode()))return mode;
+            return SupplyLink.Mode.OFF;
+        }
+        private boolean linked(){return activeLink()!=SupplyLink.Mode.OFF;}
         private String suffix(){return pendingLink==SupplyLink.Mode.OFF?"":" "+pendingLink.verb;}
         private void linkSettings(){
-            selected=pendingLink;
-            if(view.active())for(var m:SupplyLink.Mode.values())if(m.verb.equals(view.sharingMode()))selected=m;
+            selected=view.active()?activeLink():pendingLink;
             links=true;rebuildWidgets();
         }
         private void linkPanel(){
             int i=0;
             for(var m:SupplyLink.Mode.values()) {
-                var button=add(12+(i++)*94,56,88,23,m.label,"",null,m==SupplyLink.Mode.ALL?0xffffcf78:CYAN,()->{selected=m;rebuildWidgets();});
+                var button=add(12+(i%2)*141,49+(i/2)*24,135,21,m.label,"",null,
+                    m==SupplyLink.Mode.ALL?0xffffcf78:m==SupplyLink.Mode.FULL?LILAC:CYAN,()->{selected=m;rebuildWidgets();});
+                i++;
                 button.chosen=m==selected;
                 button.active=m!=SupplyLink.Mode.ALL || !minecraft.player.isSpectator() && !minecraft.player.isCreative();
             }
@@ -599,7 +604,8 @@ public final class AstraClient implements ClientModInitializer {
             boolean changed=groupChange || next.active()!=view.active() || next.paused()!=view.paused() ||
                 next.canWatch()!=view.canWatch() || next.canTeam()!=view.canTeam() ||
                 next.bots().size()!=view.bots().size() || next.helpers().size()!=view.helpers().size() || next.pending()!=view.pending() ||
-                !view.mode().equals(next.mode()) || hosted!=AstraPlay.sharedWorld(minecraft.getSingleplayerServer()) ||
+                !view.mode().equals(next.mode()) || !view.sharingMode().equals(next.sharingMode()) ||
+                hosted!=AstraPlay.sharedWorld(minecraft.getSingleplayerServer()) ||
                 enable!=AstraPlay.needsPermission(minecraft.getSingleplayerServer());
             if(!changed)for(int i=0;i<view.bots().size();i++)
                 if(!next.bots().get(i).id().equals(view.bots().get(i).id())){changed=true;break;}
@@ -646,6 +652,7 @@ public final class AstraClient implements ClientModInitializer {
             g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
             String top=skins || awaiting!=null?"Bot skins":links?"Link packs":groups?"Groups":adding && !hunt && !crew?"New group":edit?"Edit bots":packs?"Inventory":log?"Activity":crew?"Team":view.active()?view.mode():hunt?"Manhunt":hosted?"Hosting":"Single-player";
             if(hunt && !view.active() && !enable && pendingRunners!=null)top="Manhunt runners";
+            if(packs && !links && !edit && activeLink()==SupplyLink.Mode.FULL)top=SupplyLink.Mode.FULL.label;
             if(games.size()>1 && !groups && !adding && view.active() && !edit && !packs && !crew && !log && !links){
                 for(var game:games)if(game.selected())top="G"+game.id()+" • "+top;
             }
@@ -665,19 +672,26 @@ public final class AstraClient implements ClientModInitializer {
                         13,59,firstSkin<0?MUTED:CYAN,right-18);
                 line(g,batch,right,59,LILAC,138);
             } else if(links){
-                line(g,"Who shares supplies?",13,38,CYAN,274);
+                var active=activeLink();
+                line(g,view.active()?"Current mode • "+active.label:"How should this group share items?",13,35,CYAN,274);
                 if(selected==SupplyLink.Mode.OFF){
-                    line(g,"Each bot keeps its own inventory.",13,91,WHITE,274);
-                    line(g,"You can still use All packs to move items.",13,106,MUTED,274);
+                    line(g,"Each bot keeps its own inventory.",13,100,WHITE,274);
+                    line(g,"Use All packs to move items between bots.",13,113,MUTED,274);
+                } else if(selected==SupplyLink.Mode.FULL){
+                    line(g,"All bots in this group share one inventory.",13,100,WHITE,274);
+                    line(g,"36 slots with hotbar, plus armor and offhand.",13,113,MUTED,274);
+                    line(g,"You and your friends keep your own items.",13,126,CYAN,274);
                 } else {
-                    line(g,"Share food and ingredients across this group.",13,89,WHITE,274);
-                    line(g,"Tools, armor and offhands stay personal.",13,103,MUTED,274);
+                    line(g,"Share food and ingredients across this group.",13,100,WHITE,274);
+                    line(g,"Tools, armor and offhands stay personal.",13,112,MUTED,274);
                     if(selected==SupplyLink.Mode.ALL){
-                        line(g,hunt || view.mode().equals("Manhunt")?"Hunters may spend your backpack items.":"Bots may spend items in your backpack.",13,118,0xffffcf78,274);
-                        line(g,"Your hotbar stays private. Survival only.",13,132,0xffffcf78,274);
-                    } else line(g,"Bots share with each other. Your pack is private.",13,119,CYAN,274);
+                        line(g,hunt || view.mode().equals("Manhunt")?"Hunters may spend your backpack items.":"Bots may spend items in your backpack.",13,124,0xffffcf78,274);
+                        line(g,"Your hotbar stays private. Survival only.",13,136,0xffffcf78,274);
+                    } else line(g,"Only bots share. Your pack stays private.",13,124,CYAN,274);
                 }
-                if(view.active())line(g,"Shared items used   "+view.sharedItems(),13,146,MUTED,274);
+                if(selected==SupplyLink.Mode.FULL || active==SupplyLink.Mode.FULL)
+                    line(g,"The lead bot keeps the items when unlinked.",13,148,0xffffcf78,274);
+                else if(view.active())line(g,"Shared items used   "+view.sharedItems(),13,148,MUTED,274);
                 else line(g,"Switching off leaves items where they are.",13,162,MUTED,274);
             } else if(groups){
                 if(games.size()<4)line(g,"Select a group to manage it. "+stop.getTranslatedKeyMessage().getString()+" stops all.",13,177,MUTED,274);
@@ -775,7 +789,9 @@ public final class AstraClient implements ClientModInitializer {
                 line(g,view.activity(),13,37,WHITE,274);
                 line(g,view.stats(),13,51,CYAN,274);
                 line(g,view.control(),13,65,view.ai()?LILAC:MUTED,274);
-                line(g,"XYZ  "+view.where(),13,79,MUTED,274);
+                boolean full=activeLink()==SupplyLink.Mode.FULL;
+                line(g,"XYZ  "+view.where(),13,79,MUTED,full?190:274);
+                if(full)line(g,SupplyLink.Mode.FULL.label,287-font.width(SupplyLink.Mode.FULL.label),79,LILAC,82);
                 String extra=view.paused()?"Actions paused. The world still runs.":view.canWatch()?"Watch uses spectator mode.":
                     view.self()?stop.getTranslatedKeyMessage().getString()+" or WASD returns control to you.":view.stage().isBlank()?"Stop removes the bot from this world.":"Last milestone • "+view.stage();
                 if(view.canTeam() && !view.paused())extra=view.helpers().size()+"/"+MAX+" helpers • "+view.delivered()+" items delivered • "+stop.getTranslatedKeyMessage().getString()+" stops";

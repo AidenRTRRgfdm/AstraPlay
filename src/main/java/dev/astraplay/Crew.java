@@ -220,7 +220,7 @@ final class Crew implements AutoCloseable {
         bot.helper=true;
         Member m=new Member(slot,bot,job);
         try {
-            bot.join();bot.look(player.getEyePosition());
+            session.supplies.joined(bot,m.w.gear);bot.join();bot.look(player.getEyePosition());
             members.add(m);planAt=0;
         } catch(RuntimeException error) {bot.retire();throw error;}
         return m;
@@ -776,6 +776,7 @@ final class Crew implements AutoCloseable {
             }
         }
         void pass(Predicate<ItemStack> select) {
+            if(bot.shared!=null)return;
             int n=0;String name="";
             for(int i=0;i<net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE;i++) {
                 ItemStack stack=bag.inv.getItem(i);

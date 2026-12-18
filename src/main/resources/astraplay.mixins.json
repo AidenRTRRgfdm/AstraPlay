@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.astraplay.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["CompactBots","BotNames","PlayerSelectorParser","LeaveClutter"],
+  "mixins": ["CompactBots","BotNames","PlayerSelectorParser","LeaveClutter","InventorySlots","EquipmentSlots"],
   "injectors": {"defaultRequire": 1}
 }

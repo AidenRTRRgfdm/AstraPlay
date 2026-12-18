@@ -32,7 +32,7 @@ final class BotPack extends AbstractContainerMenu implements PackWindow {
         boolean readOnly=s.owner.isSpectator();
         if(s.owner.containerMenu!=s.owner.inventoryMenu) {s.message("Close the other inventory first.");return;}
         if(!readOnly)s.preparePack();
-        var title=Component.literal(a.getPlainTextName()+(readOnly?"  /  View only":"  /  Gear and pack"));
+        var title=Component.literal(a.getPlainTextName()+(readOnly?"  /  View only":a.shared==null?"  /  Gear and pack":"  /  Shared"));
         var menu=new SimpleMenuProvider((id,inv,who)->new BotPack(id,inv,s,a),title);
         if(s.owner.openMenu(menu).isPresent())AstraPlay.note("Opened "+a.getPlainTextName()+" inventory");
     }

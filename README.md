@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.6.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.4.7.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -27,6 +27,7 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 | Race the hunters | **Manhunt → choose a count → Start hunt**. Move two blocks or hit a hunter to start the chase. |
 | Run with friends | **Manhunt → Add friends → select names → Done → Invite runners**. Each friend clicks **Accept** in chat. Six hunters can chase three runners in pairs. |
 | Start a second group | Move to another location. Choose **Groups → New group → Bot match** to run a duel while the first team keeps working. |
+| Share one entire inventory | **Link packs → One inventory → Apply**. The bots in this group use the same hotbar, backpack, armor and offhand. Unlinking leaves one set of items with the lead bot. |
 | Move items | Choose **Inventory → a bot** or **All packs**. Use **Link packs** to let the team share supplies. |
 | Customize the roster | Before starting, choose **Skins → Creator skins → first name → Done**. Return to **Astra names** to switch back. |
 | Let a bot play your character | Choose **Play as me** in Survival. Movement keys return control to you. **K** stops all teams. |
@@ -70,7 +71,7 @@ Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the r
 gradle --no-daemon remapJar platformCheck gameCheck
 ```
 
-The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, multi-runner Manhunt, command selectors, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, navigation, armor, full shared inventories, multi-runner Manhunt, command selectors, shared crafting and two-furnace smelting in an isolated world. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
 
 ## Credits
 

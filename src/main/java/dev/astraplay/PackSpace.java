@@ -27,7 +27,7 @@ final class PackSpace {
     private boolean compact(){
         for(int i=N-1;i>=0;i--){
             var stack=inv.getItem(i);
-            if(i==inv.getSelectedSlot() || !plain(stack) || stack.getCount()==stack.getMaxStackSize())continue;
+            if(i==inv.getSelectedSlot() || bag.busy(i) || !plain(stack) || stack.getCount()==stack.getMaxStackSize())continue;
             var move=new SupplyLink.StackMove(inv,i);
             if(move.tryStore(inv)){
                 if(bag.link!=null)bag.link.dirty();
@@ -46,7 +46,7 @@ final class PackSpace {
         int best=-1,score=Integer.MAX_VALUE;
         for(int i=N-1;i>=0;i--){
             var s=inv.getItem(i);
-            if(i==inv.getSelectedSlot() || !plain(s) || s.is(wanted.getItem()))continue;
+            if(i==inv.getSelectedSlot() || bag.busy(i) || !plain(s) || s.is(wanted.getItem()))continue;
             int rank;
             if(CLUTTER.contains(s.getItem()))rank=0;
             else if(RUBBLE.contains(s.getItem()) && blocks-s.getCount()>=32)rank=1;

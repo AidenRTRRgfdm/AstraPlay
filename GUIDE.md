@@ -1,11 +1,11 @@
-# AstraPlay 1.4.6
+# AstraPlay 1.4.7
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. If AstraPlay is running, press **K**, save your world and quit Minecraft.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.6.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.4.7.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -30,6 +30,7 @@ Minecraft downloads the skin images from its texture service. The mod includes a
 | Run extra speedrunners | Choose up to **100** helpers, then **All speedrunners**. They keep their own routes, share nearby workbenches and pass spare supplies when close. For exactly 100 bots including a separate leader, choose 99 helpers. |
 | Run PvP somewhere else | Move to the second location. Choose **Groups → New group → Bot match**. Use Groups to switch between them. |
 | Have bots hunt you | **Manhunt → 1–100 → Start hunt**. Stand in Survival. Move two blocks from the start or hit a hunter. |
+| Share everything between bots | **Link packs → One inventory → Apply** or `/astra link full`. |
 | Share materials | **Link packs → Bots only → Apply**. Choose **Bots + me** in Survival to include your own backpack. |
 | Manage all packs | **Inventory → All packs** or **Link packs → All packs**. The bottom row of icons controls the pages. |
 | Inspect or trade | **Inventory → bot name**. Use **Next** or scroll for more pages. Drag, click or shift-click. Armor and offhand are in the top row. Spectator can only look. Practice equipment is locked. |
@@ -44,15 +45,25 @@ The J panel keeps the world running. Editing an inventory holds that group's act
 
 ## Connected inventories
 
-Before you start, open **Helpers** or **Manhunt**, choose **Link packs**, pick a mode and press **Done**. During play, use **J → Link packs**, choose a mode and press **Apply**. The setting belongs to the selected group. Switching modes leaves every item where it is.
+Before you start, open **Helpers** or **Manhunt**, choose **Link packs**, pick a mode and press **Done**. During play, use **J → Link packs**, choose a mode and press **Apply**. The setting belongs to the selected group.
 
 | Mode | What happens |
 | --- | --- |
 | **Separate** | The default. Bots gather and carry their own supplies. Helpers can still deliver materials to a nearby leader. |
 | **Bots only** | The bots can use food and ordinary materials from each other’s packs, even at a distance. They can split a recipe across several inventories. |
 | **Bots + me** | Your 27 Survival backpack slots also supply the group. Your hotbar, armor and offhand stay private. In Manhunt this lets hunters use your supplies. Other players’ inventories stay private. |
+| **One inventory** | All bots in this group share the same 36 storage and hotbar slots, four armor slots and offhand. Human players keep their own inventories. |
 
-Each item stays in exactly one real slot. The link shares ordinary food and materials for gathering, crafting, building and smelting. Tools, equipment, named items and enchanted items stay personal unless moved by hand. One group at a time can use your backpack. Automatic access to your supplies pauses while you use another container. Sparring and practice matches keep their own gear. **Play as me** still pilots your character normally.
+### One inventory
+
+- Open any bot’s inventory or **All packs** to edit the shared slots. Each bot can select a different hotbar slot. Everyone sees the same items, including tools, enchantments, custom names and durability. An item used by a bot is spent once.
+- When you switch an existing group, the bots combine their items. Extra armor goes into storage. If everything cannot fit, the old mode stays active and nothing moves. Free some slots and try again.
+- New helpers and returning hunters join automatically. Armor settings apply to every bot in the group. Losing one bot keeps the items with the survivors. On unlink, the lead bot keeps the single set of items. In **Play as me**, the first bot keeps them. Stopping the group drops only one set.
+- Start a run with `/astra run 3 full` or invite runners with `/astra manhunt 6 with Alex,Steve full`. To switch a live group, use `/astra link full` and `/astra link off`.
+
+### Materials only
+
+With **Bots only** or **Bots + me**, each item stays in one real slot. The link shares ordinary food and materials for gathering, crafting, building and smelting. Tools, equipment, named items and enchanted items stay personal unless moved by hand. One group at a time can use your backpack. Automatic access to your supplies pauses while you use another container. Sparring and practice matches keep their own gear. **Play as me** still pilots your character normally.
 
 ### Moving items
 
@@ -120,7 +131,7 @@ Host your own integrated world with Essential. Press **J → Enable for this wor
 
 Hunters split as evenly as possible. For three runners, choose six hunters to get two per runner. With fewer hunters than runners, the hunters rotate targets every ten seconds. When someone is knocked out or dies, the remaining runners keep playing. All runners must go down for a hunter victory by elimination. A dragon kill by any runner wins for the team. A guest runner can use `/astra stop` to end the hunt.
 
-To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using their exact usernames, separated by commas without spaces. Add `survival` for normal death rules. The optional `bots` or `all` pack setting comes last. Friends' backpacks always stay private. Minecraft's chat length limits the number of names in one invite. The selector warns you if you need to pick fewer friends.
+To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using their exact usernames, separated by commas without spaces. Add `survival` for normal death rules. The optional `bots`, `all` or `full` pack setting comes last. Friends' backpacks always stay private. Minecraft's chat length limits the number of names in one invite. The selector warns you if you need to pick fewer friends.
 
 ## Optional chat shortcuts
 

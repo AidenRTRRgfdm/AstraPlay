@@ -39,8 +39,11 @@ final class Bag {
     int count(TagKey<Item> tag) { return count(s->s.is(tag)); }
     boolean has(Item item) { return count(item)>0; }
     boolean has(TagKey<Item> tag) { return count(tag)>0; }
+    boolean busy(int slot) {
+        return bot instanceof Avatar a && a.shared!=null && a.shared.inUse(slot);
+    }
     int find(Predicate<ItemStack> filter) {
-        for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isEmpty() && filter.test(inv.getItem(i))) return i;
+        for (int i=0;i<Inventory.INVENTORY_SIZE;i++) if (!inv.getItem(i).isEmpty() && filter.test(inv.getItem(i)) && !busy(i))return i;
         return link==null?-1:link.withdraw(this,filter);
     }
 
@@ -49,6 +52,15 @@ final class Bag {
         if (Inventory.isHotbarSlot(slot)) inv.setSelectedSlot(slot);
         else {
             int sel=inv.getSelectedSlot();
+            if(bot instanceof Avatar actor && actor.shared!=null) {
+                int free=-1;
+                for(int i=0;i<Inventory.SELECTION_SIZE;i++)if(!busy(i)){
+                    if(free<0 || i==sel)free=i;
+                    if(inv.getItem(i).isEmpty()){free=i;break;}
+                }
+                if(free<0)return false;
+                inv.setSelectedSlot(sel=free);
+            }
             ItemStack held=inv.getItem(sel);
             inv.setItem(sel,inv.getItem(slot));
             inv.setItem(slot,held);
@@ -145,7 +157,7 @@ final class Bag {
             SupplyLink.Source source=null;
             for(int i=0;i<Inventory.INVENTORY_SIZE;i++) {
                 ItemStack s=inv.getItem(i);
-                if(s.isEmpty() || !matches(s,need))continue;
+                if(s.isEmpty() || !matches(s,need) || busy(i))continue;
                 var here=new SupplyLink.Source(inv,i);
                 if(s.getCount()>take.getOrDefault(here,0)){source=here;break;}
             }

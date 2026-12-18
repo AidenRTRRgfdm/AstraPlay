@@ -129,6 +129,67 @@ public class SmokeTest {
         h.succeed();
     }
 
+    @GameTest(maxTicks=40,skyAccess=true)
+    public void sharedHunterInventory(GameTestHelper h) {
+        var world=h.getLevel();
+        var start=Vec3.atBottomCenterOf(pad(h,41).offset(3,0,3));
+        var host=huntRunner(world,"PackHost",start);
+        host.getInventory().setItem(9,new ItemStack(Items.ARROW,17));
+        try(var game=Session.start(82,host,Session.Mode.MANHUNT,false,false,null)) {
+            var hunt=game.hunt;
+            hunt.create(3,false,java.util.List.of());
+            var captain=game.a;
+            var second=hunt.bots().get(1);
+            var third=hunt.bots().get(2);
+            captain.getInventory().setItem(0,new ItemStack(Items.BOW));
+            captain.getInventory().setItem(9,new ItemStack(Items.ARROW));
+            second.getInventory().setItem(10,new ItemStack(Items.ARROW,2));
+            second.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.IRON_HELMET));
+            third.setItemSlot(EquipmentSlot.OFFHAND,new ItemStack(Items.SHIELD));
+            third.getInventory().setItem(11,new ItemStack(Items.OAK_PLANKS,2));
+            game.supplies.set(SupplyLink.Mode.FULL);
+            game.armor(Gear.Mode.MANUAL,third);
+            var bag=game.first.bag;
+            if(bag.count(Items.ARROW)!=3 || bag.count(Items.OAK_PLANKS)!=2 || !bag.equip(Items.BOW))
+                h.fail("Merged pack double counted or included the host");
+            var ammo=second.getProjectile(second.getInventory().getItem(0));
+            if(!ammo.is(Items.ARROW))h.fail("Helper could not use shared arrows");
+            ammo.shrink(1);
+            if(bag.count(Items.ARROW)!=2 || !bag.craft(1,Items.OAK_PLANKS,Items.OAK_PLANKS) ||
+                    bag.craft(1,Items.OAK_PLANKS,Items.OAK_PLANKS) || bag.count(Items.STICK)!=4)
+                h.fail("Shared ammunition or recipe spent more than once");
+
+            // Advance just the hunt clock while the runners stand still.
+            captain.kill(world);
+            hunt.ready();
+            if(game.a==captain || hunt.bots().size()!=2 || !captain.getInventory().isEmpty() ||
+                    game.first.bag.count(Items.ARROW)!=2)h.fail("Captain death lost or duplicated the pack");
+            for(int tick=1;tick<100;tick++)hunt.ready();
+            if(hunt.bots().size()!=2)h.fail("Hunter respawned before the camp timer");
+            hunt.ready();
+            if(hunt.started || hunt.bots().size()!=3 || hunt.bots().stream().noneMatch(b->
+                    b!=captain && b.getUUID().equals(captain.getUUID())))h.fail("Hunter did not return to camp");
+            for(var bot:hunt.bots()) {
+                if(bot.getInventory().countItem(Items.ARROW)!=2 || bot.getInventory().countItem(Items.STICK)!=4 ||
+                        !bot.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET) ||
+                        !bot.getOffhandItem().is(Items.SHIELD) || hunt.gear(bot).mode!=Gear.Mode.MANUAL)
+                    h.fail("Respawn did not preserve the shared pack and gear settings");
+            }
+            game.supplies.set(SupplyLink.Mode.OFF);
+            for(var bot:hunt.bots())if(bot!=game.a && !bot.getInventory().isEmpty())
+                h.fail("Unlink duplicated a helper inventory");
+            var keep=game.a.getInventory();
+            if(keep.countItem(Items.ARROW)!=2 || keep.countItem(Items.STICK)!=4 || keep.countItem(Items.BOW)!=1 ||
+                    !game.a.getItemBySlot(EquipmentSlot.HEAD).is(Items.IRON_HELMET) ||
+                    !game.a.getOffhandItem().is(Items.SHIELD) || host.getInventory().countItem(Items.ARROW)!=17)
+                h.fail("Unlink lost gear or changed the runner's arrows");
+            keep.clearContent();
+        } finally {
+            host.getTextFilter().leave();
+        }
+        h.succeed();
+    }
+
     @GameTest(maxTicks=250,skyAccess=true)
     public void path(GameTestHelper h) {
         ServerLevel w=h.getLevel();
