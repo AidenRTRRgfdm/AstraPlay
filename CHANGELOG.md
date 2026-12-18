@@ -1,5 +1,14 @@
 # AstraPlay releases
 
+## 1.5.2 · Minecraft Java 1.21.11
+
+- When a large group runs out of time in a tick, the first helper kept waiting gets the next turn.
+- Runners can drop surplus Nether bricks to collect blaze rods. They try the pickup as soon as the rod is in reach, before another miner can fill the slot. The team turns rods into blaze powder as it goes.
+- With structures enabled, the host uses Minecraft’s built-in fortress search. Nearby runners in the same group share the result or explore locally if the search fails. The world seed stays on the host and never goes to Astra. Runners still have to walk, dig and bridge, so terrain can block the route.
+- Blocked speedrunners try a new approach after about 60 ticks without progress. Teammates’ pickups in **One inventory** no longer reset the timer. Slow block breaks still count as progress. Bots steer more smoothly on tight steps.
+- When the shared hotbar is full, bots try to leave other miners’ picks in place.
+- Miners prefer Efficiency V iron over plain diamond for ordinary digging, portal supports and smeltable iron, even with Silk Touch. They favor Fortune without Silk Touch for better drops and choose suitable picks for obsidian, coal, diamonds and cobblestone.
+
 ## 1.5.1 · Minecraft Java 1.21.11
 
 - Fixed a furnace handoff in **One inventory** that could spend extra iron and fuel. If a runner gets interrupted, a teammate can finish the same batch when all its furnaces are loaded and within 18 blocks in the same dimension.
