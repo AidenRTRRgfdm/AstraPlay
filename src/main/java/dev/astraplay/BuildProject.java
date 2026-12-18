@@ -12,11 +12,18 @@ import net.minecraft.world.phys.Vec3;
 /** One shared building site per group. Jobs reserve actual block positions,
  * not stacks. Only a successful Survival placement advances the plan. */
 final class BuildProject {
-    final BlockPos origin,center;
+    BlockPos origin,center;
     final Blueprint plan;
     private final ServerLevel world;
     private final int radius;
-    private final Set<BlockPos> todo=new LinkedHashSet<>();
+    // One bit per requested block. Only the current level needs world positions,
+    // indexed by 8 × 8 tiles so a helper can search nearby work first.
+    private final BitSet missing=new BitSet();
+    private final Map<BlockPos,Integer> todo=new LinkedHashMap<>();
+    private final Map<Integer,Set<BlockPos>> tiles=new LinkedHashMap<>();
+    private int cursor;
+    private boolean ready,finished;
+    private SiteSearch search;
     private final Map<BlockPos,Job> claims=new HashMap<>();
     private final Map<UUID,Job> people=new LinkedHashMap<>();
     private final String title;
@@ -36,97 +43,197 @@ final class BuildProject {
         radius=Math.max(plan.width,plan.depth)/2+1;
         String lower=plan.kind.name().toLowerCase(Locale.ROOT);
         title=Character.toUpperCase(lower.charAt(0))+lower.substring(1);
-        for(var q:plan.blocks)todo.add(origin.offset(q));
-        layer=origin.getY();
     }
 
-    static BuildProject find(Session s,Blueprint plan) {
-        var bot=s.a;
-        var anchor=s.owner.level()==bot.level() && bot.distanceToSqr(s.owner)<32*32?s.owner:bot;
-        var here=anchor.blockPosition();
-        var world=bot.level();
-        // Search close to the host first. Never flatten a plot or load remote terrain.
-        for(int extra:new int[]{0,5,10})for(int dy:new int[]{0,-1,1,-2,2})
-            for(int side:new int[]{0,-5,5})for(int dir=0;dir<4;dir++){
-                int x=dir==0 || dir==2?side-plan.width/2:dir==1?3+extra:-2-extra-plan.width;
-                int z=dir==1 || dir==3?side-plan.depth/2:dir==0?3+extra:-2-extra-plan.depth;
-                var origin=here.offset(x,dy,z);
-                if(clear(world,origin,plan))return new BuildProject(world,plan,origin);
+    // Large plots may need several ticks to check. Share the search among the
+    // whole crew, skip overlapping checks and never load a remote chunk.
+    private static final class SiteSearch {
+        final List<BlockPos> candidates=new ArrayList<>();
+        final Set<BlockPos> clear=new HashSet<>();
+        int index,column;
+        SiteSearch(BlockPos here,Blueprint plan){
+            for(int extra:new int[]{0,5,10})for(int dy:new int[]{0,-1,1,-2,2})
+                for(int side:new int[]{0,-5,5})for(int dir=0;dir<4;dir++){
+                    int x=dir==0 || dir==2?side-plan.width/2:dir==1?3+extra:-2-extra-plan.width;
+                    int z=dir==1 || dir==3?side-plan.depth/2:dir==0?3+extra:-2-extra-plan.depth;
+                    candidates.add(here.offset(x,dy,z));
+                }
+        }
+        boolean check(BuildProject project){
+            var world=project.world;
+            var plan=project.plan;
+            int depth=plan.depth+2,headroom=Math.max(6,plan.height+1),budget=8192;
+            while(index<candidates.size()){
+                var start=candidates.get(index);
+                if(world.isInWorldBounds(start.above(headroom-1)) && world.isInWorldBounds(start.below())){
+                    while(column<(plan.width+2)*depth){
+                        if(budget<=0)return true;
+                        var p=start.offset(column/depth-1,0,column%depth-1);
+                        budget--;
+                        if(!world.isLoaded(p) || !world.getWorldBorder().isWithinBounds(p))break;
+                        if(!clear.contains(p)){
+                            budget-=headroom;
+                            if(!clearColumn(world,p,headroom))break;
+                            clear.add(p);
+                        }
+                        column++;
+                    }
+                    if(column==(plan.width+2)*depth){
+                        project.origin=start;
+                        project.center=start.offset(plan.width/2,0,plan.depth/2);
+                        project.layer=start.getY();
+                        project.search=null;
+                        return true;
+                    }
+                }
+                column=0;index++;
             }
-        return null;
-    }
-    private static boolean clear(ServerLevel world,BlockPos origin,Blueprint plan){
-        if(!world.isInWorldBounds(origin.above(6)) || !world.isInWorldBounds(origin.below()))return false;
-        for(int x=-1;x<=plan.width;x++)for(int z=-1;z<=plan.depth;z++) {
-            var p=origin.offset(x,0,z);
-            if(!world.isLoaded(p) || !world.getWorldBorder().isWithinBounds(p))return false;
+            return false;
+        }
+        private static boolean clearColumn(ServerLevel world,BlockPos p,int headroom){
             var base=world.getBlockState(p.below());
             if(!base.isCollisionShapeFullBlock(world,p.below()) || base.hasBlockEntity() || Terrain.danger(base))return false;
-            for(int y=0;y<6;y++){
+            for(int y=0;y<headroom;y++){
                 var state=world.getBlockState(p.above(y));
                 if(!state.isAir() && !state.is(Blocks.SHORT_GRASS) && !state.is(Blocks.FERN))return false;
             }
+            return true;
         }
-        return true;
+    }
+    static BuildProject find(Session s,Blueprint plan) {
+        var bot=s.a;
+        var anchor=s.owner.level()==bot.level() && bot.distanceToSqr(s.owner)<32*32?s.owner:bot;
+        var project=new BuildProject(bot.level(),plan,anchor.blockPosition());
+        project.search=new SiteSearch(project.origin,plan);
+        return project.search.check(project)?project:null;
     }
     int builders(){return (int)people.values().stream().filter(j->j.count>0).count();}
     String label(){return title+" • "+placed+"/"+plan.blocks.size()+" blocks • "+builders()+" builders";}
     String debug(){
-        return label()+" y="+(layer-origin.getY())+" left="+todo.stream().filter(p->p.getY()==layer).limit(5).map(p->p.subtract(origin)).toList()+" jobs="+people.values().stream()
+        return label()+" y="+(layer-origin.getY())+" left="+todo.keySet().stream().limit(5).map(p->p.subtract(origin)).toList()+" jobs="+people.values().stream()
             .limit(8).map(j->j.position+" target="+j.target+" stand="+j.stand+" "+j.action).toList();
     }
-    boolean done(){return todo.isEmpty() && failure.isEmpty();}
-    String status(){return label()+" • "+center.toShortString();}
+    boolean done(){return finished;}
+    String status(){return search!=null?"Checking ground for "+title:label()+" • "+center.toShortString();}
     boolean sameWorld(Worker w){return w.bot.level()==world;}
     private static boolean solid(ServerLevel world,BlockPos p) {
         return world.getBlockState(p).isCollisionShapeFullBlock(world,p);
     }
 
-    // On reload or after a block changes, re-check what is actually there.
-    // A foreign block is never broken to make room.
-    private void audit() {
-        for(var local:plan.blocks) {
-            var pos=origin.offset(local);
-            if(!world.isLoaded(pos))continue;
-            var state=world.getBlockState(pos);
-            if(state.isAir() || state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN)){
-                todo.add(pos);
-            } else if(BuildSupply.suitable(state.getBlock().asItem(),plan.material)){
-                todo.remove(pos);
-            } else {
-                failure="Build blocked at "+pos.toShortString()+" • nothing was removed";
-                return;
-            }
+    private static final int TILE_STRIDE=(Blueprint.MAX_SIDE+7)/8;
+    private int tile(BlockPos p){
+        return (p.getX()-origin.getX())/8+TILE_STRIDE*((p.getZ()-origin.getZ())/8);
+    }
+    private void add(BlockPos p,int index){
+        todo.put(p,index);
+        tiles.computeIfAbsent(tile(p),key->new LinkedHashSet<>()).add(p);
+    }
+    private void remove(BlockPos p){
+        int index=todo.remove(p);
+        missing.clear(index);
+        int key=tile(p);
+        var region=tiles.get(key);
+        region.remove(p);
+        if(region.isEmpty())tiles.remove(key);
+        var owner=claims.get(p);
+        if(owner!=null)release(owner);
+        placed++;
+    }
+    private void selectLayer(int first){
+        claims.clear();todo.clear();tiles.clear();
+        layer=origin.getY()+plan.blocks.get(first).getY();
+        for(int i=first;i>=0;i=missing.nextSetBit(i+1)){
+            var p=origin.offset(plan.blocks.get(i));
+            if(p.getY()!=layer)break;
+            add(p,i);
         }
-        placed=plan.blocks.size()-todo.size();
-        layer=todo.stream().mapToInt(BlockPos::getY).min().orElse(origin.getY());
+    }
+
+    // Rebuild progress from the world after a reload. Check a bounded slice
+    // during later work too, then verify the entire result before finishing.
+    private void audit(){
+        int end=Math.min(cursor+2048,plan.blocks.size());
+        for(;cursor<end;cursor++){
+            var pos=origin.offset(plan.blocks.get(cursor));
+            boolean absent=!world.isLoaded(pos);
+            if(!absent){
+                var state=world.getBlockState(pos);
+                absent=state.isAir() || state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN);
+                if(!absent && !BuildSupply.suitable(state.getBlock().asItem(),plan.material)){
+                    failure="Build blocked at "+pos.toShortString()+" • nothing was removed";
+                    return;
+                }
+            }
+            if(missing.get(cursor)==absent)continue;
+            if(ready && pos.getY()==layer){
+                if(absent)add(pos,cursor);
+                else {remove(pos);continue;}
+            }
+            missing.set(cursor,absent);
+            if(ready)placed+=absent?-1:1;
+        }
+        if(cursor==plan.blocks.size()){
+            cursor=0;checkAt=clock+50;
+            placed=plan.blocks.size()-missing.cardinality();
+            if(!ready && missing.isEmpty())finished=true;
+            ready=true;
+        }
     }
     CompoundTag save() {
         var d=new CompoundTag();
         d.putString("kind",plan.kind.name());d.putString("material",plan.material.name());
         d.putString("world",world.dimension().identifier().toString());
         TaskState.put(d,"origin",origin);
-        d.putLongArray("blocks",plan.blocks.stream().mapToLong(BlockPos::asLong).toArray());
+        if(search!=null)d.putBoolean("survey",true);
+        // Every column is supported from the ground. One byte per column
+        // preserves the entire blueprint even when it has many storeys.
+        d.putInt("width",plan.width);
+        d.putByteArray("heights",plan.columns());
         return d;
     }
     static BuildProject load(Session s,CompoundTag d) {
         if(s.team==null || !s.a.level().dimension().identifier().toString().equals(d.getStringOr("world","")))return null;
-        BlockPos p=TaskState.pos(d,"origin",s.a,128);
+        BlockPos p=TaskState.pos(d,"origin",s.a,192);
         if(p==null)return null;
-        var blocks=d.getLongArray("blocks").orElseThrow();
-        if(blocks.length>420)return null;
-        Blueprint b=Blueprint.restore(Blueprint.Kind.valueOf(d.getStringOr("kind","")),
-            Blueprint.Material.valueOf(d.getStringOr("material","")),Arrays.stream(blocks).mapToObj(BlockPos::of).toList());
-        return new BuildProject(s.a.level(),b,p);
+        var kind=Blueprint.Kind.valueOf(d.getStringOr("kind",""));
+        var material=Blueprint.Material.valueOf(d.getStringOr("material",""));
+        Blueprint b;
+        if(d.contains("heights")){
+            var packed=d.getByteArray("heights").orElseThrow();
+            int width=d.getIntOr("width",0);
+            if(width<1 || width>Blueprint.MAX_SIDE || packed.length==0 ||
+                    packed.length%width!=0 || packed.length/width>Blueprint.MAX_SIDE)return null;
+            int[][] heights=new int[width][packed.length/width];
+            for(int i=0;i<packed.length;i++)heights[i%width][i/width]=Byte.toUnsignedInt(packed[i]);
+            b=Blueprint.restore(kind,material,heights);
+        } else {
+            // v1.6.0 used an explicit list of relative block coordinates.
+            var blocks=d.getLongArray("blocks").orElseThrow();
+            if(blocks.length>Blueprint.MAX_BLOCKS)return null;
+            b=Blueprint.restore(kind,material,Arrays.stream(blocks).mapToObj(BlockPos::of).toList());
+        }
+        var project=new BuildProject(s.a.level(),b,p);
+        if(d.getBooleanOr("survey",false))project.search=new SiteSearch(p,b);
+        return project;
     }
     String tick(Session s) {
         if(!sameWorld(s.first))return "Build stopped • dimension changed";
-        clock++;
-        if(clock>=checkAt || todo.isEmpty()){
-            checkAt=clock+50;audit();
-            if(!failure.isEmpty())return failure;
-            if(done())return "Finished "+status();
+        if(search!=null){
+            if(!search.check(this))return "No clear plot • leave "+(plan.width+2)+" × "+(plan.depth+2)+
+                    " flat blocks with "+Math.max(6,plan.height+1)+" blocks of headroom";
+            if(search!=null){s.first.begin();s.first.action=status();return null;}
+            s.message("Team build • "+status());
         }
+        clock++;
+        if(ready && missing.isEmpty()){ready=false;cursor=0;checkAt=clock;}
+        if(clock>=checkAt){
+            audit();
+            if(!failure.isEmpty())return failure;
+            if(finished)return "Finished "+status();
+        }
+        if(!ready || missing.isEmpty()){s.first.begin();s.first.action="Checking build progress";return null;}
+        int first=missing.nextSetBit(0);
+        if(todo.isEmpty() || origin.getY()+plan.blocks.get(first).getY()!=layer)selectLayer(first);
         if(clock-lastChange>2400)return "Build paused too long • check materials and access at "+center.toShortString();
         if(clock-lastChange==300 || clock-lastChange==1200)
             s.message(status()+" • check the path and supply "+switch(plan.material){
@@ -165,9 +272,12 @@ final class BuildProject {
             if(distance==0 || distance>12)continue;
             var floor=target.offset(dx,-y,dz);
             if(!world.isLoaded(floor))continue;
-            int h=0;
-            while(h<=2 && solid(world,floor.above(h)))h++;
-            if(h>2 || h<y-2 || h>y+1)continue;
+            // A builder can work from a lower step or the previous level
+            // of a tall build. Start near the target, never scan the tower.
+            int h=Math.max(0,y-2);
+            int max=plan.height>5?y+1:Math.min(2,y+1);
+            while(h<=max && solid(world,floor.above(h)))h++;
+            if(h>max)continue;
             var at=floor.above(h);
             if(!Terrain.stand(world,at) || !world.getFluidState(at).isEmpty() || !free(at,j))continue;
             boolean jump=h+1<y;
@@ -208,25 +318,40 @@ final class BuildProject {
         try{return w.hands.use(hit) && world.getBlockState(p).getBlock().asItem()==item;}
         finally{Drive.sneak(bot,false);}
     }
+    private double distanceToTile(int key,Vec3 at){
+        double x=at.x-origin.getX()-(key%TILE_STRIDE)*8-4;
+        double z=at.z-origin.getZ()-(key/TILE_STRIDE)*8-4;
+        double dx=Math.max(0,Math.abs(x)-3.5),dz=Math.max(0,Math.abs(z)-3.5);
+        return dx*dx+dz*dz;
+    }
     private boolean assign(Worker w,Job job){
         var bot=w.bot;
         BlockPos best=null;
         double score=Double.MAX_VALUE;
-        for(var p:todo) {
-            if(p.getY()!=layer || claims.containsKey(p))continue;
-            double cost=bot.distanceToSqr(Vec3.atCenterOf(p))+(job.tries>0 && job.tries%3==1?Math.floorMod(p.hashCode()+clock/10,80):0);
-            if(cost<score){best=p;score=cost;}
+        for(var region:tiles.entrySet()) {
+            if(distanceToTile(region.getKey(),bot.position())>score)continue;
+            for(var p:region.getValue()) {
+                if(claims.containsKey(p))continue;
+                double cost=bot.distanceToSqr(Vec3.atCenterOf(p))+(job.tries>0 && job.tries%3==1?Math.floorMod(p.hashCode()+clock/10,80):0);
+                if(cost<score && world.isLoaded(p)){best=p;score=cost;}
+            }
         }
         if(best==null)return false;
         var stand=station(w,job,best);
         if(stand==null) {
             // Another worker may be occupying the only stair for this tile.
             // Put it at the back of this row so the next search can move on.
-            todo.remove(best);todo.add(best);
+            var region=tiles.get(tile(best));
+            region.remove(best);region.add(best);
+            job.tries++;
             job.again=clock+6;
             return false;
         }
-        job.target=best;job.stand=stand;job.expires=clock+90;
+        job.target=best;job.stand=stand;
+        // On large sites a trip across the courtyard can outlast the normal
+        // reservation. Include travel time, while retaining a timeout for stalls.
+        int travel=(int)Math.sqrt(bot.distanceToSqr(Vec3.atBottomCenterOf(stand)));
+        job.expires=clock+90+Math.max(0,travel-10)*5;
         claims.put(best,job);
         w.nav.reset();return true;
     }
@@ -238,9 +363,10 @@ final class BuildProject {
         job.position=bot.position();job.action=w.action;
         if(bot instanceof Avatar avatar)avatar.crossing();
         if(w.escapeHazard() || skills.trip.escapeLava() || skills.defend(7) || w.bag.eat())return;
-        if(job.target!=null && (claims.get(job.target)!=job || !todo.contains(job.target)
+        if(!ready || todo.isEmpty()){w.action=search==null?"Checking build progress":status();return;}
+        if(job.target!=null && (claims.get(job.target)!=job || !todo.containsKey(job.target)
                 || job.target.getY()!=layer || job.expires<=clock))retry(w,job);
-        if(clock<job.again || todo.isEmpty())return;
+        if(clock<job.again)return;
         var item=BuildSupply.available(w,plan.material);
         if(item==null){
             release(job);
@@ -256,26 +382,38 @@ final class BuildProject {
             placed(w,job,job.target);return;
         }
         if(clock%3==0 || job.target==null){
-            BlockPos ready=null;
+            BlockPos nearby=null;
             int attempts=0;
-            for(var pos:todo) {
-                if(pos.getY()!=layer || pos.equals(job.target) || bot.distanceToSqr(Vec3.atCenterOf(pos))>19)continue;
-                if(++attempts>6)break;
-                if(place(w,item,pos)){ready=pos;break;}
+            scan:for(var region:tiles.entrySet()){
+                if(distanceToTile(region.getKey(),bot.position())>19)continue;
+                for(var pos:region.getValue()){
+                    if(pos.equals(job.target) || bot.distanceToSqr(Vec3.atCenterOf(pos))>19)continue;
+                    if(++attempts>6)break scan;
+                    if(place(w,item,pos)){nearby=pos;break scan;}
+                }
             }
-            if(ready!=null){placed(w,job,ready);return;}
+            if(nearby!=null){placed(w,job,nearby);return;}
         }
         if(job.target==null && !assign(w,job)){
             w.action="Waiting for a free section";
             // Stay near the inside of the walls. A worker below a pending
             // battlement can help on the jump even if a teammate is en route.
-            if(layer>=origin.getY()+2 && bot.getY()>=layer-2 && todo.stream().anyMatch(p->
-                    p.getY()==layer && bot.distanceToSqr(Vec3.atCenterOf(p))<=16)){
+            if(layer>=origin.getY()+2 && bot.getY()>=layer-2 && tiles.entrySet().stream().anyMatch(r->
+                    distanceToTile(r.getKey(),bot.position())<=16 && r.getValue().stream().anyMatch(p->
+                    bot.distanceToSqr(Vec3.atCenterOf(p))<=16))){
                 if(bot.onGround())Drive.jump(bot,true);
                 return;
             }
             var point=plan.kind==Blueprint.Kind.CASTLE || plan.kind==Blueprint.Kind.TOWER || plan.kind==Blueprint.Kind.HOUSE?
                 center:origin.offset(Math.floorMod(bot.getId(),plan.width),0,-2);
+            if(plan.kind==Blueprint.Kind.CASTLE && plan.width>15 && layer>=origin.getY()+3){
+                // Spare workers can assist from the nearest unfinished tower.
+                // Returning to the central aisle after a retry wastes the trip.
+                var corner=todo.keySet().stream().min(Comparator.comparingDouble(p->
+                        bot.distanceToSqr(Vec3.atCenterOf(p)))).orElseThrow().subtract(origin);
+                point=origin.offset(corner.getX()<plan.width/2?3:plan.width-4,0,
+                        corner.getZ()<plan.depth/2?3:plan.depth-4);
+            }
             if(!w.nav.go(entrance(w,point),1.1))w.nav.reset();
             return;
         }
@@ -293,12 +431,9 @@ final class BuildProject {
     }
 
     private void placed(Worker w,Job job,BlockPos target) {
-        var previous=claims.get(target);
-        if(previous!=null)release(previous);
-        todo.remove(target);placed++;lastChange=clock;job.count++;job.tries=0;
+        remove(target);lastChange=clock;job.count++;job.tries=0;
         release(job);job.again=clock+4;job.avoid=null;
         if(w.bag.link!=null)w.bag.link.dirty();
-        if(todo.stream().noneMatch(p->p.getY()==layer))layer++;
     }
     private BlockPos entrance(Worker w,BlockPos stand){
         if(layer<origin.getY()+2 || plan.kind==Blueprint.Kind.WALL || plan.kind==Blueprint.Kind.CUSTOM)return stand;
