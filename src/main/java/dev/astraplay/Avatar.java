@@ -136,6 +136,14 @@ final class Avatar extends ServerPlayer {
         setDeltaMovement(Vec3.ZERO);
     }
 
+    private boolean landing;
+    void creative(boolean enable) {
+        if(!setGameMode(enable?GameType.CREATIVE:GameType.SURVIVAL))return;
+        // Turning flight off during a build must not kill the builder on its first landing.
+        landing=!enable && !onGround();
+        resetFallDistance();
+    }
+
     // Preserve vanilla item components, armor, XP, effects, attributes and movement.
     // Vehicles remain world entities and are never spawned from a player snapshot.
     CompoundTag saveBot(boolean packSaved) {
@@ -152,6 +160,7 @@ final class Avatar extends ServerPlayer {
         state.remove("Passengers");
         var tag=new CompoundTag();
         tag.put("player",state);
+        if(landing)tag.putBoolean("landing",true);
         tag.put("look",CreatorSkins.saveAppearance(appearance));
         tag.store("world",Level.RESOURCE_KEY_CODEC,level().dimension());
         tag.store("position",Vec3.CODEC,position());
@@ -172,6 +181,7 @@ final class Avatar extends ServerPlayer {
         if(!look.profile().id().equals(bot.getUUID()) || !bot.isAlive() || !Float.isFinite(bot.getHealth()))
             throw new IllegalArgumentException("Invalid bot player data");
         bot.addTag("astraplay");
+        bot.landing=tag.getBooleanOr("landing",false) && !bot.isCreative();
         bot.snapTo(pos,bot.getYRot(),bot.getXRot());
         bot.connection.resetPosition();
         return bot;
@@ -209,6 +219,10 @@ final class Avatar extends ServerPlayer {
     @Override public boolean isClientAuthoritative() { return false; }
     @Override public void tick() {
         checkExit();
+        if(landing){
+            resetFallDistance();
+            if(onGround() || isInWater() || isPassenger() || isCreative())landing=false;
+        }
         if (knockback != null) {
             setDeltaMovement(knockback);
             knockback = null;

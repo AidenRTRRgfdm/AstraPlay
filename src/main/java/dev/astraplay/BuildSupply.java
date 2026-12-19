@@ -4,14 +4,17 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import static dev.astraplay.Blueprint.Material;
 
-/** Materials for one active job. The inventory remains the source of truth,
+/** Materials for one active job. Survival uses the actual inventory,
  * including when a teammate spends the last block in a shared slot. */
 final class BuildSupply {
     private BuildSupply() {}
@@ -37,9 +40,29 @@ final class BuildSupply {
         return bag.count(s->matches(s,material));
     }
 
-    // Only peek. Hands.place checks reach and the supporting face before
-    // equipping, withdrawing and actually spending the item.
+    static boolean creative(Worker w){
+        return w.bot instanceof Avatar && w.bot.isCreative();
+    }
+
+    // Supply a temporary stack to vanilla's block item placement. It never
+    // enters a hotbar slot that another member of the team might be using.
+    static boolean useCreative(Worker w,Item item,BlockHitResult hit){
+        var bot=w.bot;
+        var world=bot.level();
+        var p=hit.getBlockPos().relative(hit.getDirection());
+        if(!creative(w) || !world.mayInteract(bot,p) || !world.mayInteract(bot,hit.getBlockPos()))return false;
+        var block=new ItemStack(item);
+        var hand=InteractionHand.MAIN_HAND;
+        Drive.look(bot,hit.getLocation());
+        if(!block.useOn(new UseOnContext(world,bot,hand,block,hit)).consumesAction())return false;
+        bot.swing(hand);
+        return world.getBlockState(p).getBlock().asItem()==item;
+    }
+
+    // Only peek. Placement checks reach and the supporting face before
+    // equipping, withdrawing or spending an item.
     static Item available(Worker w,Material material) {
+        if(creative(w))return material==Material.WOOD?Items.OAK_PLANKS:Items.STONE_BRICKS;
         Bag bag=w.bag;
         for(var stack:bag.inv.getNonEquipmentItems())if(matches(stack,material))return stack.getItem();
         if(bag.link==null)return null;
