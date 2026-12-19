@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
@@ -24,9 +25,7 @@ import static dev.astraplay.BotEdits.EFFECTS;
 public final class AstraClient implements ClientModInitializer {
     private static KeyMapping key,stop;
     private static void prompt(Minecraft mc) {
-        if(mc.player!=null && AstraPlay.view().ai())mc.player.displayClientMessage(
-            Component.literal("Free-form requests go to Astra • omit private details"),false);
-        mc.setScreen(new net.minecraft.client.gui.screens.ChatScreen("/astra goal ",false));
+        mc.setScreen(new Panel("",false));
     }
 
     @Override public void onInitializeClient() {
@@ -72,6 +71,10 @@ public final class AstraClient implements ClientModInitializer {
             g.drawString(mc.font,line2,x+9,y+17,v.ai()?0xffd8bdff:0xff90dfd6,false);
         });
         ClientTickEvents.END_CLIENT_TICK.register(mc->{
+            if(mc.screen==null && mc.player!=null && AstraPlay.local(mc.getSingleplayerServer())){
+                var draft=AstraPlay.takeDraft();
+                if(draft!=null)mc.setScreen(new Panel(draft.text(),!draft.text().isEmpty()));
+            }
             PlayerControls.afterTick(mc);
             while(key.consumeClick()) {
                 if (mc.player==null || mc.screen!=null) continue;
@@ -115,6 +118,38 @@ public final class AstraClient implements ClientModInitializer {
         private static final int CONFIRM_H=126;
         private boolean confirming;
         private Panel returnTo;
+        private String draft;
+        private boolean offer;
+        private EditBox input;
+        private java.util.UUID recipient;
+        Panel(String text,boolean offer){
+            this();
+            draft=text;
+            this.offer=offer;
+            recipient=AstraPlay.view().player();
+        }
+        private void submitGoal(boolean useAstra){
+            if(draft.isBlank() || !recipient.equals(AstraPlay.view().player()))return;
+            String line=draft.strip();
+            if(line.regionMatches(true,0,"ai ",0,3))line=line.substring(3).strip();
+            if(!line.isEmpty())send("goal "+(useAstra?"ai ":"")+line);
+        }
+        private void goalInput(){
+            input=addRenderableWidget(new EditBox(font,x+13,y+60,W-26,23,Component.literal("Goal")));
+            input.setMaxLength(240);
+            input.setValue(draft);
+            setInitialFocus(input);
+            add(12,150,62,21,"Cancel","",null,MUTED,this::onClose);
+            var local=add(80,150,94,21,view.ai()?"Run goal":"Run locally","",null,CYAN,()->submitGoal(false));
+            var ask=add(180,150,108,21,"Send to Astra","",null,LILAC,()->submitGoal(true));
+            input.setResponder(text->{
+                draft=text;
+                local.active=!text.isBlank() && (!offer || view.ai());
+                ask.active=!text.isBlank();
+            });
+            local.active=!draft.isBlank() && !offer;
+            ask.active=!draft.isBlank();
+        }
         Panel() { super(Component.literal("AstraPlay")); }
         Panel(Panel previous) {
             this();
@@ -133,7 +168,7 @@ public final class AstraClient implements ClientModInitializer {
         }
 
         @Override protected void init() {
-            x=(width-W)/2; y=(height-(confirming?CONFIRM_H:H))/2;
+            x=(width-W)/2; y=(height-(confirming?CONFIRM_H:draft!=null?184:H))/2;
             if(confirming) {
                 add(12,91,135,23,"Cancel","",null,WHITE,this::cancelStop);
                 add(153,91,135,23,"Stop all","",null,CORAL,this::confirmStop);
@@ -142,6 +177,7 @@ public final class AstraClient implements ClientModInitializer {
             games=AstraPlay.groups();
             if(games.isEmpty())groups=adding=false;
             view=adding?AstraPlay.blank():AstraPlay.view();
+            if(draft!=null){goalInput();return;}
             var server=minecraft.getSingleplayerServer();
             hosted=AstraPlay.sharedWorld(server);
             enable=AstraPlay.needsPermission(server);
@@ -627,6 +663,13 @@ public final class AstraClient implements ClientModInitializer {
         }
 
         @Override public boolean keyPressed(KeyEvent e) {
+            if(draft!=null){
+                if(input.isFocused() && (e.key()==GLFW.GLFW_KEY_ENTER || e.key()==GLFW.GLFW_KEY_KP_ENTER)){
+                    submitGoal(offer);
+                    return true;
+                }
+                return super.keyPressed(e);
+            }
             if(confirming) {
                 if(e.key()==GLFW.GLFW_KEY_ESCAPE){cancelStop();return true;}
                 if(stop.matches(e))return true;
@@ -644,6 +687,10 @@ public final class AstraClient implements ClientModInitializer {
             super.tick();
             if(minecraft==null || minecraft.player==null || !minecraft.player.isAlive() ||
                 !AstraPlay.local(minecraft.getSingleplayerServer())) {onClose();return;}
+            if(draft!=null){
+                if(!AstraPlay.view().active() || !recipient.equals(AstraPlay.view().player()))onClose();
+                return;
+            }
             if(confirming) {
                 if(!AstraPlay.view().active())onClose();
                 return;
@@ -712,7 +759,7 @@ public final class AstraClient implements ClientModInitializer {
         }
 
         @Override public void render(GuiGraphics g,int mx,int my,float dt) {
-            int h=confirming?CONFIRM_H:H;
+            int h=confirming?CONFIRM_H:draft!=null?184:H;
             g.fill(x-2,y-2,x+W+2,y+h+3,0xb4070911);
             g.fill(x-1,y-1,x+W+1,y+h+1,0xff3b4963);
             g.fill(x,y,x+W,y+h,BG);
@@ -724,6 +771,18 @@ public final class AstraClient implements ClientModInitializer {
             g.fill(x+19,y+14,x+21,y+16,WHITE);
             g.fill(x+25,y+8,x+28,y+11,LILAC);
             g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
+            if(draft!=null){
+                line(g,"Team goal",232,11,CYAN,62);
+                line(g,offer?"Custom goal • use Astra for this request":"What should your group do?",13,41,WHITE,274);
+                String counter=draft.length()+"/240";
+                line(g,counter,287-font.width(counter),41,MUTED,46);
+                line(g,offer?"Your team stays in Local after this goal.":
+                        view.ai()?"Free-form goals use your signed-in Codex CLI.":"Local runs built-in patterns and actions.",13,94,CYAN,274);
+                line(g,"Astra receives your text and game summary.",13,109,WHITE,274);
+                line(g,"Uses your Codex plan. Omit private details.",13,123,MUTED,274);
+                super.render(g,mx,my,dt);
+                return;
+            }
             if(confirming) {
                 var live=AstraPlay.groups();
                 String count=live.size()==1?"1 group":live.size()+" groups";
@@ -839,7 +898,7 @@ public final class AstraClient implements ClientModInitializer {
                 }
                 row+=5;
                 g.fill(x+12,y+row-3,x+288,y+row-2,0xff394a65);
-                if(entries.isEmpty())line(g,plans?"Choose GPT-6.3 Astra before starting.":"No activity in this world yet.",13,row+8,MUTED,274);
+                if(entries.isEmpty())line(g,plans?"Use Send to Astra in J → Goal.":"No activity in this world yet.",13,row+8,MUTED,274);
                 for(int i=scroll;i<Math.min(entries.size(),scroll+pageSize());i++) {
                     line(g,entries.get(i),13,row+4,(i-scroll)%2==0?WHITE:MUTED,274);row+=14;
                 }
