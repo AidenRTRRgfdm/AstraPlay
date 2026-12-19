@@ -104,6 +104,7 @@ public final class AstraClient implements ClientModInitializer {
         private java.util.UUID leaderBeforeLoad;
         private SupplyLink.Mode selected=SupplyLink.Mode.OFF,pendingLink=SupplyLink.DEFAULT,savedLink=SupplyLink.DEFAULT;
         private int tab,target,stat,level=1,duration=1;
+        private String modeStatus;
         private double value=0.1;
         private static final String[] DURATIONS={"60","300","1800","infinite"};
         private static final String[] TIMES={"1 min","5 min","30 min","Infinite"};
@@ -465,7 +466,7 @@ public final class AstraClient implements ClientModInitializer {
         private boolean canEdit() {
             if(minecraft.getConnection()==null)return false;
             var root=minecraft.getConnection().getCommands().getRoot();
-            return root.getChild(tab==0?"effect":"attribute")!=null;
+            return root.getChild(tab==3?"gamemode":tab==0?"effect":"attribute")!=null;
         }
         // Editing a value must keep the same panel, target and pending settings.
         private void editCommand(String command) { vanilla("astra "+command); }
@@ -474,6 +475,8 @@ public final class AstraClient implements ClientModInitializer {
                 minecraft.player.connection.sendCommand(command);
         }
         private void editor() {
+            boolean modesAvailable=view.canTeam();
+            if(tab==3 && !modesAvailable)tab=0;
             target=Math.floorMod(target,view.bots().size());
             var who=view.bots().get(target);
             String id=who.id().toString();
@@ -485,10 +488,11 @@ public final class AstraClient implements ClientModInitializer {
             }).active=enabled;
             if(tab!=2)add(172,33,66,19,"All bots","",null,0xffffcf78,()->{allBots=!allBots;rebuildWidgets();}).chosen=allBots;
             add(242,33,46,19,"Next","",null,enabled?MUTED:0xff56627a,()->changeTarget(1)).active=enabled;
-            add(12,56,61,19,"Effects","",null,CYAN,()->{tab=0;rebuildWidgets();}).chosen=tab==0;
-            add(76,56,75,19,"Attributes","",null,LILAC,()->{tab=1;resetStat();rebuildWidgets();}).chosen=tab==1;
-            add(154,56,51,19,who.number()==0?"Gear":"Jobs","",null,0xffffcf78,()->{tab=2;allBots=false;rebuildWidgets();}).chosen=tab==2;
-            add(208,56,80,19,"Inventory","",null,CYAN,()->send(allBots && !view.sharingMode().isEmpty()?"inv all":"inv "+who.name()));
+            add(12,56,modesAvailable?50:61,19,"Effects","",null,CYAN,()->{tab=0;rebuildWidgets();}).chosen=tab==0;
+            add(modesAvailable?65:76,56,modesAvailable?69:75,19,"Attributes","",null,LILAC,()->{tab=1;resetStat();rebuildWidgets();}).chosen=tab==1;
+            add(modesAvailable?137:154,56,modesAvailable?41:51,19,who.number()==0?"Gear":"Jobs","",null,0xffffcf78,()->{tab=2;allBots=false;rebuildWidgets();}).chosen=tab==2;
+            if(modesAvailable)add(181,56,41,19,"Mode","",null,LILAC,()->{tab=3;rebuildWidgets();}).chosen=tab==3;
+            add(modesAvailable?225:208,56,modesAvailable?63:80,19,"Inventory","",null,CYAN,()->send(allBots && !view.sharingMode().isEmpty()?"inv all":"inv "+who.name()));
             add(153,197,135,21,"Back","",null,WHITE,()->{edit=false;allBots=false;rebuildWidgets();});
             if(tab==2) {
                 int yGear=who.number()==0?104:175;
@@ -512,6 +516,18 @@ public final class AstraClient implements ClientModInitializer {
                     String job=jobs[i];
                     add(12+141*(i%2),101+(i/2)*24,135,20,job,"",null,CYAN,()->editCommand("role "+who.number()+" "+job.toLowerCase(java.util.Locale.ROOT))).chosen=who.job().equals(job);
                 }
+                return;
+            }
+            if(tab==3) {
+                long creative=view.bots().stream().filter(AstraPlay.BotTarget::creative).count();
+                modeStatus=allBots?(view.bots().size()-creative)+" Survival   •   "+creative+" Creative":
+                        who.name()+"   •   "+(who.creative()?"Creative":"Survival");
+                if(!canEdit())return;
+                String suffix=allBots?"":" "+who.name();
+                add(12,105,135,32,"Survival","Use supplies",Items.IRON_PICKAXE,CYAN,
+                    ()->editCommand("gamemode survival"+suffix)).chosen=allBots?creative==0:!who.creative();
+                add(153,105,135,32,"Creative","Unlimited blocks",Items.GRASS_BLOCK,LILAC,
+                    ()->editCommand("gamemode creative"+suffix)).chosen=allBots?creative==view.bots().size():who.creative();
                 return;
             }
             if(!canEdit())return;
@@ -660,8 +676,10 @@ public final class AstraClient implements ClientModInitializer {
                 !view.mode().equals(next.mode()) || !view.sharingMode().equals(next.sharingMode()) ||
                 hosted!=AstraPlay.sharedWorld(minecraft.getSingleplayerServer()) ||
                 enable!=AstraPlay.needsPermission(minecraft.getSingleplayerServer());
-            if(!changed)for(int i=0;i<view.bots().size();i++)
-                if(!next.bots().get(i).id().equals(view.bots().get(i).id())){changed=true;break;}
+            if(!changed)for(int i=0;i<view.bots().size();i++) {
+                var before=view.bots().get(i);var after=next.bots().get(i);
+                if(!before.id().equals(after.id()) || edit && tab==3 && before.creative()!=after.creative()){changed=true;break;}
+            }
             if(!changed && edit && !packs && tab==2 && target<next.bots().size()
                     && !view.bots().get(target).equals(next.bots().get(target)))changed=true;
             if(changed) {
@@ -775,6 +793,15 @@ public final class AstraClient implements ClientModInitializer {
                         if(who.runner())line(g,"Full iron crafts for every empty slot.",13,146,MUTED,274);
                         line(g,"Manual leaves your selections in place.",13,160,MUTED,274);
                     } else line(g,"Job for "+who.name(),13,85,WHITE,136);
+                } else if(tab==3) {
+                    line(g,modeStatus,13,87,WHITE,274);
+                    if(canEdit()) {
+                        line(g,allBots?"New bots in this group will use your choice.":"Only this bot will change mode.",13,150,WHITE,274);
+                        line(g,"Your game mode stays the same.",13,166,MUTED,274);
+                    } else {
+                        line(g,"Changing bot modes requires /gamemode.",13,112,WHITE,274);
+                        line(g,"Enable cheats in this world to use it.",13,128,MUTED,274);
+                    }
                 } else if(!canEdit()) {
                     line(g,"This world has cheats turned off.",13,92,WHITE,274);
                     line(g,"Effects and attributes use vanilla commands.",13,109,MUTED,274);
