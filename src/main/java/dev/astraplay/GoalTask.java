@@ -1,6 +1,5 @@
 package dev.astraplay;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
@@ -22,18 +21,6 @@ final class GoalTask {
     private boolean failed;
     boolean failed(){return failed;}
     private String failure(String reason){failed=true;return reason;}
-
-    static List<String> examples(Session s) {
-        var choices=new ArrayList<>(List.of("status","clear","rush","counter","flank","balanced","retreat"));
-        if(s!=null && s.runner!=null)choices.addAll(List.of("progress","beat the game","stock_wood","forage","scout","defend"));
-        if(s==null || s.team!=null) {
-            choices.addAll(List.of("build me a castle","build a wooden tower","build a stone wall","build a house","get 8 logs","mine 3 iron","mine 16 stone","mine 2 diamonds",
-                "find food","explore north","explore south","explore east","explore west","go to 100 64 -30","protect me"));
-            if(s==null || !s.self)choices.add("follow me");
-        }
-        if(s!=null && s.pilot!=null)choices.add("ai ");
-        return choices;
-    }
 
     static String problem(Session s,GoalPrompt g) {
         if(g.kind()==GoalPrompt.Kind.FOLLOW && s.self)return "You already control this character. Try explore north.";

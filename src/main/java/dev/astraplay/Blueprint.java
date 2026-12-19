@@ -16,34 +16,54 @@ final class Blueprint {
     enum Kind { CASTLE, HOUSE, TOWER, WALL, PLATFORM, CUSTOM }
     enum Material { ANY, STONE, WOOD }
     final Kind kind;
+    final boolean defaultSize;
     final Material material;
     final List<BlockPos> blocks;
-    private final byte[] columns;
+    private final byte[] columns,colors;
     byte[] columns(){return columns.clone();}
+    boolean painted(){return colors!=null;}
+    byte[] voxels(){return colors.clone();}
+    int paint(BlockPos local){
+        int x=local.getX(),y=local.getY(),z=local.getZ();
+        if(colors==null || x<0 || x>=width || y<0 || y>=height || z<0 || z>=depth)return 0;
+        return colors[(y*depth+z)*width+x];
+    }
     final int width,depth,height;
 
-    // Retain a byte per column while a plan is queued. Only the active site
-    // needs the block index. Index entries are in stable y,z,x placement order.
+    // Plain builds store one height per column. Sculptures use a palette
+    // byte per cell, including holes. Both share a lazy y,z,x placement index.
     private final class Layers extends AbstractList<BlockPos> {
         private final int[] ends=new int[height];
         private final short[][] byLayer=new short[height][];
         Layers(){
-            for(byte h:columns)if(h>0)ends[h-1]++;
-            for(int i=height-2;i>=0;i--)ends[i]+=ends[i+1];
+            if(painted()){
+                int area=width*depth;
+                for(int i=0;i<colors.length;i++)if(colors[i]!=0)ends[i/area]++;
+            }else{
+                for(byte h:columns)if(h>0)ends[h-1]++;
+                for(int i=height-2;i>=0;i--)ends[i]+=ends[i+1];
+            }
             for(int i=1;i<height;i++)ends[i]+=ends[i-1];
         }
         @Override public int size(){return ends[height-1];}
         @Override public BlockPos get(int i) {
             java.util.Objects.checkIndex(i,size());
-            int y=Arrays.binarySearch(ends,i+1);
-            if(y<0)y=-y-1;
+            // Empty storeys repeat the previous end. Look up the first
+            // layer whose cumulative count exceeds this block's index.
+            int y=0,hi=height-1;
+            while(y<hi){
+                int mid=(y+hi)>>>1;
+                if(ends[mid]<=i)y=mid+1;
+                else hi=mid;
+            }
             int start=y==0?0:ends[y-1];
             if(byLayer[y]==null){
                 // A layer contains at most one entry per column. Indexing
                 // the first layer never expands the rest of a tall design.
                 short[] positions=new short[ends[y]-start];
-                int n=0;
-                for(int j=0;j<columns.length;j++)if(columns[j]>y)positions[n++]=(short)j;
+                int n=0,area=width*depth;
+                for(int j=0;j<area;j++)
+                    if(painted()?colors[y*area+j]!=0:columns[j]>y)positions[n++]=(short)j;
                 byLayer[y]=positions;
             }
             int col=byLayer[y][i-start];
@@ -52,12 +72,18 @@ final class Blueprint {
     }
 
     private Blueprint(Kind kind,Material material,int[][] heights) {
+        this(kind,material,heights,false);
+    }
+
+    private Blueprint(Kind kind,Material material,int[][] heights,boolean defaultSize) {
+        this.defaultSize=defaultSize;
         if(kind==null || material==null || heights==null || heights.length==0 || heights[0]==null)
             throw new IllegalArgumentException("Missing building data");
         this.kind=kind;this.material=material;
         width=heights.length;depth=heights[0].length;
         if(width>MAX_SIDE || depth<1 || depth>MAX_SIDE)throw new IllegalArgumentException("Invalid plot size");
         columns=new byte[width*depth];
+        colors=null;
         int high=0;
         for(int x=0;x<width;x++){
             if(heights[x]==null || heights[x].length!=depth)throw new IllegalArgumentException("Uneven plot");
@@ -71,6 +97,47 @@ final class Blueprint {
         if(high==0)throw new IllegalArgumentException("Empty building");
         height=high;
         blocks=new Layers();
+    }
+
+    private Blueprint(Kind kind,Material material,int width,int depth,byte[] cells){
+        if(kind==null || material==null || width<1 || width>MAX_SIDE || depth<1 || depth>MAX_SIDE ||
+                cells==null || cells.length==0 || cells.length%(width*depth)!=0 || cells.length>width*depth*MAX_HEIGHT)
+            throw new IllegalArgumentException("Invalid sculpture dimensions");
+        this.kind=kind;this.material=material;
+        this.width=width;this.depth=depth;height=cells.length/(width*depth);
+        defaultSize=false;columns=null;colors=cells;
+        for(byte id:colors)if(id<0 || id>25)throw new IllegalArgumentException("Unknown block color");
+        blocks=new Layers();
+        if(blocks.isEmpty())throw new IllegalArgumentException("Empty sculpture");
+    }
+
+    static Blueprint restoreVoxels(Kind kind,Material material,int width,int depth,byte[] data){
+        if(data==null || data.length>MAX_BLOCKS)throw new IllegalArgumentException("Invalid sculpture data");
+        return new Blueprint(kind,material,width,depth,data.clone());
+    }
+
+    // Painted boxes use relative inclusive corners and a final palette ID.
+    // A later box replaces earlier paint. Zero carves the design in memory
+    // before anyone builds, so it never authorizes removing a world block.
+    static Blueprint painted(Kind kind,Material material,List<int[]> boxes){
+        if(boxes==null || boxes.isEmpty())throw new IllegalArgumentException("No sculpture boxes");
+        int left=MAX_SIDE,front=MAX_SIDE,right=0,back=0,high=0;
+        for(var b:boxes){
+            if(b==null || b.length!=7 || b[0]<0 || b[1]<0 || b[2]<0 ||
+                    b[0]>b[3] || b[1]>b[4] || b[2]>b[5] ||
+                    b[3]>=MAX_SIDE || b[4]>=MAX_HEIGHT || b[5]>=MAX_SIDE || b[6]<0 || b[6]>25)
+                throw new IllegalArgumentException("Invalid sculpture box");
+            left=Math.min(left,b[0]);right=Math.max(right,b[3]);
+            front=Math.min(front,b[2]);back=Math.max(back,b[5]);
+            high=Math.max(high,b[4]);
+        }
+        int width=right-left+1,depth=back-front+1;
+        byte[] cells=new byte[width*depth*(high+1)];
+        for(var b:boxes)for(int y=b[1];y<=b[4];y++)for(int z=b[2];z<=b[5];z++){
+            int base=(y*depth+z-front)*width-left;
+            Arrays.fill(cells,base+b[0],base+b[3]+1,(byte)b[6]);
+        }
+        return new Blueprint(kind,material,width,depth,cells);
     }
 
     static Blueprint platform(Material material,int width,int depth) {
@@ -107,7 +174,7 @@ final class Blueprint {
                 case CUSTOM -> throw new IllegalArgumentException("Custom plans require boxes");
             };
         }
-        return new Blueprint(kind,material,heights);
+        return new Blueprint(kind,material,heights,size==0);
     }
 
     private static int stairs(int dx,int dz,int n) {

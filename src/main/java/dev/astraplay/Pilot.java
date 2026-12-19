@@ -199,7 +199,8 @@ final class Pilot implements AutoCloseable {
         }
         if(!problem.isEmpty() || calls>=limit || pending!=null || (queuedGoal==null && now<nextTime))return;
         String state=snapshot(mode,w,runner,opponent);
-        boolean requested=queuedGoal!=null;
+        String request=queuedGoal;
+        boolean requested=request!=null;
         sentGoal=requested;
         queuedGoal=null;
         priorStage=runner==null?0:runner.best;priorMined=w.hands.mined;
@@ -209,7 +210,7 @@ final class Pilot implements AutoCloseable {
         pending=new CompletableFuture<>();
         var dest=pending;
         Thread.ofPlatform().name("AstraPlay-strategy").daemon().start(()->{
-            try { dest.complete(invoke(state,requested)); }
+            try { dest.complete(invoke(state,request)); }
             catch(Exception ex) { dest.complete(Answer.failure("planner unavailable")); }
         });
     }
@@ -269,7 +270,8 @@ final class Pilot implements AutoCloseable {
         return List.copyOf(args);
     }
 
-    private Answer invoke(String state,boolean requested) throws IOException,InterruptedException {
+    private Answer invoke(String state,String request) throws IOException,InterruptedException {
+        boolean requested=request!=null;
         Path cli=CodexInstallation.executable();
         if(cli==null)return Answer.failure("install Codex CLI");
         Path dir=Files.createTempDirectory("astraplay-");
@@ -292,7 +294,7 @@ final class Pilot implements AutoCloseable {
             if(Files.size(reply)>(requested?GoalPlan.MAX_BYTES:2048))return Answer.failure("invalid reply");
             try {
                 String result=Files.readString(reply);
-                return requested?new Answer(null,GoalPlan.parse(result),""):new Answer(Decision.parse(result),null,"");
+                return requested?new Answer(null,GoalPlan.parse(result,request),""):new Answer(Decision.parse(result),null,"");
             } catch(RuntimeException bad) {return Answer.failure("invalid reply");}
         } finally {
             Process proc=child;

@@ -4,6 +4,8 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
@@ -18,7 +20,7 @@ final class BuildProject {
     private final int radius;
     // One bit per requested block. Only the current level needs world positions,
     // indexed by 8 × 8 tiles so a helper can search nearby work first.
-    private final BitSet missing=new BitSet();
+    private final BitSet missing=new BitSet(),rising=new BitSet();
     private final Map<BlockPos,Integer> todo=new LinkedHashMap<>();
     private final Map<Integer,Set<BlockPos>> tiles=new LinkedHashMap<>();
     private int cursor;
@@ -27,11 +29,13 @@ final class BuildProject {
     private final Map<BlockPos,Job> claims=new HashMap<>();
     private final Map<UUID,Job> people=new LinkedHashMap<>();
     private final String title;
-    private int clock,lastChange,checkAt;
+    private int clock,lastChange,checkAt,clearUntil;
+    private final List<BlockPos> posts=new ArrayList<>();
+    private int nextPost;
     private int layer,placed;
     private String failure="";
     private static final class Job {
-        BlockPos target,stand,avoid;
+        BlockPos target,stand,avoid,post;
         int expires,again,count,tries;
         boolean gathering,creative;
         Vec3 position;
@@ -44,6 +48,9 @@ final class BuildProject {
         String lower=plan.kind.name().toLowerCase(Locale.ROOT);
         title=Character.toUpperCase(lower.charAt(0))+lower.substring(1);
     }
+
+    // A flyer working above the top row needs two open blocks for its body.
+    private int headroom(){return Math.max(6,plan.height+(plan.painted()?2:1));}
 
     // Large plots may need several ticks to check. Share the search among the
     // whole crew, skip overlapping checks and never load a remote chunk.
@@ -62,7 +69,7 @@ final class BuildProject {
         boolean check(BuildProject project){
             var world=project.world;
             var plan=project.plan;
-            int depth=plan.depth+2,headroom=Math.max(6,plan.height+1),budget=8192;
+            int depth=plan.depth+2,headroom=project.headroom(),budget=8192;
             while(index<candidates.size()){
                 var start=candidates.get(index);
                 if(world.isInWorldBounds(start.above(headroom-1)) && world.isInWorldBounds(start.below())){
@@ -159,7 +166,9 @@ final class BuildProject {
             if(!absent){
                 var state=world.getBlockState(pos);
                 absent=state.isAir() || state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN);
-                if(!absent && !BuildSupply.suitable(state.getBlock().asItem(),plan.material)){
+                if(!absent && (plan.painted()?
+                        state.getBlock().asItem()!=BuildSupply.paint(plan.paint(plan.blocks.get(cursor))):
+                        !BuildSupply.suitable(state.getBlock().asItem(),plan.material))){
                     failure="Build blocked at "+pos.toShortString()+" • nothing was removed";
                     return;
                 }
@@ -175,7 +184,7 @@ final class BuildProject {
         if(cursor==plan.blocks.size()){
             cursor=0;checkAt=clock+50;
             placed=plan.blocks.size()-missing.cardinality();
-            if(!ready && missing.isEmpty())finished=true;
+            if(!ready && missing.isEmpty())clearUntil=clock+60+3*Math.max(plan.width,plan.depth);
             ready=true;
         }
     }
@@ -185,10 +194,11 @@ final class BuildProject {
         d.putString("world",world.dimension().identifier().toString());
         TaskState.put(d,"origin",origin);
         if(search!=null)d.putBoolean("survey",true);
-        // Every column is supported from the ground. One byte per column
-        // preserves the entire blueprint even when it has many storeys.
         d.putInt("width",plan.width);
-        d.putByteArray("heights",plan.columns());
+        if(plan.painted()){
+            d.putInt("depth",plan.depth);
+            d.putByteArray("voxels",plan.voxels());
+        } else d.putByteArray("heights",plan.columns());
         return d;
     }
     static BuildProject load(Session s,CompoundTag d) {
@@ -198,7 +208,10 @@ final class BuildProject {
         var kind=Blueprint.Kind.valueOf(d.getStringOr("kind",""));
         var material=Blueprint.Material.valueOf(d.getStringOr("material",""));
         Blueprint b;
-        if(d.contains("heights")){
+        if(d.contains("voxels")){
+            b=Blueprint.restoreVoxels(kind,material,d.getIntOr("width",0),d.getIntOr("depth",0),
+                    d.getByteArray("voxels").orElseThrow());
+        } else if(d.contains("heights")){
             var packed=d.getByteArray("heights").orElseThrow();
             int width=d.getIntOr("width",0);
             if(width<1 || width>Blueprint.MAX_SIDE || packed.length==0 ||
@@ -220,16 +233,28 @@ final class BuildProject {
         if(!sameWorld(s.first))return "Build stopped • dimension changed";
         if(search!=null){
             if(!search.check(this))return "No clear plot • leave "+(plan.width+2)+" × "+(plan.depth+2)+
-                    " flat blocks with "+Math.max(6,plan.height+1)+" blocks of headroom";
+                    " flat blocks with "+headroom()+" blocks of headroom";
             if(search!=null){s.first.begin();s.first.action=status();return null;}
             s.message("Team build • "+status());
         }
         clock++;
-        if(ready && missing.isEmpty()){ready=false;cursor=0;checkAt=clock;}
-        if(clock>=checkAt){
-            audit();
-            if(!failure.isEmpty())return failure;
-            if(finished)return "Finished "+status();
+        if(clearUntil==0){
+            if(ready && missing.isEmpty()){ready=false;cursor=0;checkAt=clock;}
+            if(clock>=checkAt){
+                audit();
+                if(!failure.isEmpty())return failure;
+            }
+        }
+        if(clearUntil>0){
+            // Give flyers time to leave before switching off flight. Landing
+            // in an enclosed room or on a roof can strand the entire crew.
+            if(clock<clearUntil && s.actors().stream().anyMatch(bot->
+                    bot.isCreative() && bot.level()==world && abovePlot(bot))){
+                work(s.first,leadSkills(s.first));
+                return null;
+            }
+            finished=true;
+            return "Finished "+status();
         }
         if(!ready || missing.isEmpty()){s.first.begin();s.first.action="Checking build progress";return null;}
         int first=missing.nextSetBit(0);
@@ -243,6 +268,7 @@ final class BuildProject {
             }+" in J → Inventory");
         }
         if(clock%20==0)claims.entrySet().removeIf(e->e.getValue().expires<clock);
+        if(plan.painted())markExits(s);
         work(s.first,s.runner!=null?s.runner:leadSkills(s.first));
         return null;
     }
@@ -316,18 +342,112 @@ final class BuildProject {
     private boolean place(Worker w,net.minecraft.world.item.Item item,BlockPos p) {
         var bot=w.bot;
         boolean creative=BuildSupply.creative(w);
+        if(plan.painted() && rising.get((p.getZ()-origin.getZ())*plan.width+p.getX()-origin.getX()))return false;
         if(!creative && w.hands.place(item,p))return true;
         if(!world.isLoaded(p) || !bot.isWithinBlockInteractionRange(p,0)
-                || bot.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(p)))return false;
+                || bot.getBoundingBox().intersects(new AABB(p)))return false;
         var state=world.getBlockState(p);
         if(!state.isAir() && !(creative && (state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN))))return false;
         var hit=aim(w,p,bot.getEyePosition());
+        if(creative){
+            if(plan.painted())item=BuildSupply.paint(plan.paint(p.subtract(origin)));
+            else if(hit==null)return false;
+            return BuildSupply.useCreative(w,item,p,hit);
+        }
         if(hit==null)return false;
-        if(creative)return BuildSupply.useCreative(w,item,hit);
         if(!w.bag.equip(item))return false;
         Drive.sneak(bot,true);
         try{return w.hands.use(hit) && world.getBlockState(p).getBlock().asItem()==item;}
         finally{Drive.sneak(bot,false);}
+    }
+
+    // A roof can close over a helper before its turn in a large crew.
+    // Keep a vertical exit open until that helper rises past this row.
+    private void markExits(Session s){
+        rising.clear();
+        for(var bot:s.actors()){
+            if(!bot.isCreative() || bot.level()!=world || bot.getY()>=layer+1 || !abovePlot(bot))continue;
+            var box=bot.getBoundingBox();
+            int x0=Math.max(0,(int)Math.floor(box.minX)-origin.getX());
+            int x1=Math.min(plan.width,(int)Math.ceil(box.maxX)-origin.getX());
+            int z0=Math.max(0,(int)Math.floor(box.minZ)-origin.getZ());
+            int z1=Math.min(plan.depth,(int)Math.ceil(box.maxZ)-origin.getZ());
+            for(int z=z0;z<z1;z++)rising.set(z*plan.width+x0,z*plan.width+x1);
+        }
+    }
+    private boolean abovePlot(ServerPlayer bot){
+        var box=bot.getBoundingBox();
+        return box.maxX>origin.getX() && box.minX<origin.getX()+plan.width &&
+                box.maxZ>origin.getZ() && box.minZ<origin.getZ()+plan.depth;
+    }
+    private boolean blocking(ServerPlayer bot){
+        var box=bot.getBoundingBox();
+        if(box.minY>=layer+1 || box.maxY<=layer || !abovePlot(bot))return false;
+        for(int x=(int)Math.floor(box.minX);x<=box.maxX;x++)
+            for(int z=(int)Math.floor(box.minZ);z<=box.maxZ;z++)
+                if(todo.containsKey(new BlockPos(x,layer,z)))return true;
+        return false;
+    }
+
+    // Spread idle helpers around a few rings. Prefer the sides and back so
+    // the entrance stays open. The one-block survey border is the fallback.
+    private void post(int x,int z){
+        var p=origin.offset(x,0,z);
+        if(Terrain.stand(world,p) && world.getFluidState(p).isEmpty() &&
+                world.getFluidState(p.below()).isEmpty())posts.add(p);
+    }
+    private BlockPos postFor(Job job){
+        if(job.post!=null && Terrain.stand(world,job.post))return job.post;
+        if(posts.isEmpty()){
+            for(int d:new int[]{3,4,5,6,7,8,2,1}){
+                int xEnd=plan.width-1+d,zEnd=plan.depth-1+d;
+                for(int i=-d;i<=Math.max(xEnd,zEnd);i++){
+                    if(i<=xEnd)post(i,zEnd);
+                    if(i>-d && i<zEnd){post(-d,i);post(xEnd,i);}
+                    if(i<=xEnd && (d==1 || i<0 || i>=plan.width))post(i,-d);
+                }
+                if(posts.size()>AstraPlay.BOT_LIMIT)break;
+            }
+        }
+        for(int i=0;i<posts.size();i++){
+            var p=posts.get(nextPost++%posts.size());
+            if(Terrain.stand(world,p))return job.post=p;
+        }
+        return null;
+    }
+    private void makeRoom(Worker w,Job job){
+        var bot=w.bot;
+        w.action="Clearing the build site";
+        if(!(bot instanceof Avatar))return;
+        var post=postFor(job);
+        if(post==null){if(job.creative)fly(w,null);return;}
+        if(job.creative){
+            // Cross above the row first. Descend only after reaching the far
+            // side to avoid parking inside walls or blocking the next layer.
+            double dx=post.getX()+.5-bot.getX(),dz=post.getZ()+.5-bot.getZ();
+            int row=clearUntil==0?layer:origin.getY()+plan.height-1;
+            // A new assignment can come on the very next tick. Stay level
+            // with the work until the final sweep so we never dive under a roof.
+            boolean near=(clearUntil>0 || !plan.painted()) && dx*dx+dz*dz<1 && !abovePlot(bot);
+            fly(w,near?post:post.atY(row+1));
+        } else if(!w.nav.go(post,.55)){
+            job.post=null;
+            w.nav.reset();
+        }
+    }
+
+    // The one-block border was surveyed all the way up. A helper spawning
+    // under a tree outside the site can approach that border below the canopy.
+    // A helper already under an eave can back out along the same route.
+    private BlockPos liftPoint(ServerPlayer bot){
+        int x=bot.getBlockX()-origin.getX(),z=bot.getBlockZ()-origin.getZ();
+        int edgeX=x<plan.width/2?-1:plan.width;
+        int edgeZ=z<plan.depth/2?-1:plan.depth;
+        if(x>=0 && x<plan.width && z>=0 && z<plan.depth){
+            if(Math.abs(x-edgeX)<Math.abs(z-edgeZ))x=edgeX;
+            else z=edgeZ;
+        }
+        return origin.offset(Math.clamp(x,-1,plan.width),0,Math.clamp(z,-1,plan.depth)).atY(layer+1);
     }
 
     // Rise clear of the current row even when all the remaining jobs are
@@ -402,11 +522,38 @@ final class BuildProject {
         }
         job.position=bot.position();job.action=w.action;
         if(bot instanceof Avatar avatar)avatar.crossing();
+        if(clearUntil>0){
+            if(creative)makeRoom(w,job);
+            return;
+        }
         if(!creative && (w.escapeHazard() || skills.trip.escapeLava() || skills.defend(7) || w.bag.eat()))return;
         if(!ready || todo.isEmpty()){w.action=search==null?"Checking build progress":status();return;}
-        if(creative)fly(w,null);
+        if(!creative && plan.painted()){
+            makeRoom(w,job);
+            return;
+        }
+        if(creative){
+            // Climb before crossing the plot boundary. A diagonal approach
+            // from a low post can wedge a builder under a completed overhang
+            // and leave the cells marked by markExits unavailable forever.
+            if(plan.painted() && bot.getY()<layer+1){
+                release(job);
+                // Large teams skip alternate turns. Test the next movement
+                // directly because a collision flag can clear between turns.
+                boolean blocked=!world.noBlockCollision(bot,bot.getBoundingBox().move(0,.3,0));
+                fly(w,blocked?liftPoint(bot):null);
+                w.action=blocked?"Moving clear of the ceiling":"Rising above the next row";
+                return;
+            }
+            fly(w,null);
+        }
         if(job.target!=null && (claims.get(job.target)!=job || !todo.containsKey(job.target)
                 || job.target.getY()!=layer || job.expires<=clock))retry(w,job);
+        if(!creative && blocking(bot)){
+            release(job);
+            makeRoom(w,job);
+            return;
+        }
         if(clock<job.again)return;
         var item=BuildSupply.available(w,plan.material);
         if(item==null){
@@ -436,8 +583,11 @@ final class BuildProject {
             if(nearby!=null){placed(w,job,nearby);return;}
         }
         if(job.target==null && !assign(w,job)){
-            w.action="Waiting for a free section";
-            if(creative)return;
+            if(creative || people.size()>12){
+                makeRoom(w,job);
+                return;
+            }
+            w.action="Looking for a reachable section";
             // Stay near the inside of the walls. A worker below a pending
             // battlement can help on the jump even if a teammate is en route.
             if(layer>=origin.getY()+2 && bot.getY()>=layer-2 && tiles.entrySet().stream().anyMatch(r->
