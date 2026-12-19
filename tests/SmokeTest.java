@@ -1206,6 +1206,80 @@ public class SmokeTest {
         catch(RuntimeException|Error e){test.cleanup();throw e;}
     }
 
+    @GameTest(setupTicks=340,maxTicks=650,skyAccess=true)
+    public void delayedCreativePlan(GameTestHelper h) {
+        var reply=GoalPlan.parse("""
+            {"steps":[{"action":"CUSTOM","args":[],"material":"ANY","boxes":[
+              [2,0,2,2,2,2,1],[0,3,1,4,3,3,15],[1,3,0,3,3,4,15],[1,4,1,3,4,3,15],
+              [1,4,1,1,4,1,1],[3,4,3,3,4,3,1],[2,4,2,2,4,2,25]]}]}
+            ""","build a red mushroom with white spots and glowstone on top");
+        var plan=reply.steps.getFirst().build();
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-16);
+        var floor=BlockPos.betweenClosed(camp.offset(-8,-1,-7),camp.offset(8,-1,12));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"MushroomHost",Vec3.atBottomCenterOf(camp));
+        var origin=camp.offset(-2,0,3);
+        var cells=BlockPos.betweenClosed(origin,origin.offset(4,4,4));
+        var game=Session.start(103,host,Session.Mode.FOLLOW,false,false,null);
+        class Delayed implements Runnable {
+            int ticks;
+            BuildProject site;
+            void cleanup(){
+                game.close();host.getTextFilter().leave();
+                for(var p:cells)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+                for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+            }
+            void start(){
+                if(!game.team.add(Crew.Job.GUARD) || !game.team.add(Crew.Job.GUARD))
+                    h.fail("Could not create Survival crew");
+                game.keepOnClose();
+                game.supplies.set(SupplyLink.Mode.FULL);
+                game.first.bag.inv.setItem(0,new ItemStack(Items.STONE_BRICKS,64));
+                if(!game.startPlan(reply,"Astra") || game.project!=null)
+                    h.fail("Expected the painted plan to wait for Creative");
+            }
+            @Override public void run(){
+                if(game.a.isRemoved())return;
+                try {
+                    if(!game.tick() || ++ticks>=640)h.fail("Delayed mushroom stalled "+(site==null?"before start":site.debug()));
+                    if(ticks<=120){
+                        if(game.project!=null || game.actors().stream().anyMatch(ServerPlayer::isCreative))
+                            h.fail("Started building or switched mode before the host requested Creative");
+                        for(var p:cells)if(!world.isEmptyBlock(p))h.fail("Premature placement at "+p);
+                        if(ticks==120 && !game.setCreative(true,null))h.fail("Could not enable Creative");
+                        return;
+                    }
+                    if(site==null){
+                        site=game.project;
+                        if(site==null || !site.origin.equals(origin) || !site.plan.painted() ||
+                                !java.util.Arrays.equals(site.plan.voxels(),plan.voxels()))
+                            h.fail("Creative did not start the original painted mushroom");
+                    }
+                    if(game.project!=null)return;
+                    if(!site.done() || site.plan.blocks.size()!=33 || host.isCreative() ||
+                            game.first.bag.inv.countItem(Items.STONE_BRICKS)!=64)
+                        h.fail("Incomplete mushroom, changed host mode or spent Survival supplies");
+                    for(var p:cells){
+                        var expected=switch(plan.paint(p.subtract(origin))){
+                            case 0 -> Blocks.AIR;
+                            case 1 -> Blocks.WHITE_CONCRETE;
+                            case 15 -> Blocks.RED_CONCRETE;
+                            case 25 -> Blocks.GLOWSTONE;
+                            default -> throw new AssertionError("Unexpected mushroom palette");
+                        };
+                        if(!world.getBlockState(p).is(expected))h.fail("Expected "+expected+" at "+p);
+                    }
+                    System.out.println("DELAYED CREATIVE PASS 120 Survival ticks, 33 mushroom blocks in exact colors, no stone spent");
+                }catch(RuntimeException|Error e){cleanup();throw e;}
+                cleanup();h.succeed();
+            }
+        }
+        var test=new Delayed();
+        try {test.start();h.onEachTick(test);}
+        catch(RuntimeException|Error e){test.cleanup();throw e;}
+    }
+
     // Reuse the high-altitude space only after the portal fixtures have cleared.
     @GameTest(setupTicks=340,maxTicks=2100,skyAccess=true)
     public void creativeCrowd(GameTestHelper h) {
@@ -1310,6 +1384,76 @@ public class SmokeTest {
             }
         }
         var test=new Crowd();
+        try {test.start();h.onEachTick(test);}
+        catch(RuntimeException|Error e){test.cleanup();throw e;}
+    }
+
+    @GameTest(setupTicks=340,maxTicks=360,skyAccess=true)
+    public void followInLine(GameTestHelper h){
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-53);
+        var floor=BlockPos.betweenClosed(camp.offset(-8,-1,-11),camp.offset(8,-1,12));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"LineHost",Vec3.atBottomCenterOf(camp));
+        host.setYRot(0);
+        var game=Session.start(104,host,Session.Mode.FOLLOW,false,false,null);
+        class Line implements Runnable {
+            int ticks,aligned,cleared;
+            boolean moved;
+            void cleanup(){
+                game.close();host.getTextFilter().leave();
+                for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+            }
+            void fail(String reason){
+                h.fail(reason+" at tick "+ticks+" host="+host.position()+" offsets="+
+                        game.actors().stream().map(bot->bot.position().subtract(host.position())).toList());
+            }
+            void start(){
+                if(!game.team.add(Crew.Job.GUARD) || !game.team.add(Crew.Job.GUARD))fail("Missing helpers");
+                game.keepOnClose();
+                var plan=GoalPlan.parse("""
+                    {"steps":[{"action":"FORMATION","args":[0,2,0],"material":"ANY","boxes":[]}]}
+                    ""","follow me in a straight line");
+                if(!game.startPlan(plan,"Astra") || game.formation==null)fail("Formation rejected");
+            }
+            boolean inLine(){
+                int slot=0;
+                for(var bot:game.actors()){
+                    slot++;
+                    var offset=bot.position().subtract(host.position());
+                    if(Math.abs(offset.x)>.95 || Math.abs(offset.y)>.25 || Math.abs(offset.z+2*slot)>.95)
+                        return false;
+                }
+                return slot==3;
+            }
+            @Override public void run(){
+                if(game.a.isRemoved())return;
+                try {
+                    ticks++;
+                    if(!game.tick() || game.actors().size()!=3)fail("Lost formation members");
+                    if(ticks>=350)fail(moved?"Did not follow the moving host":"Did not line up behind the host");
+                    if(cleared==0){
+                        if(game.formation==null)fail("Formation ended early");
+                        aligned=inLine()?aligned+1:0;
+                        if(aligned<4)return;
+                        if(!moved){
+                            moved=true;aligned=0;
+                            host.snapTo(Vec3.atBottomCenterOf(camp.south(5)),0,0);
+                            host.connection.resetPosition();host.setOnGround(true);
+                            return;
+                        }
+                        if(!game.prompt("clear") || game.formation!=null)fail("Could not clear formation");
+                        cleared=ticks;
+                        return;
+                    }
+                    if(game.formation!=null || game.mode!=Session.Mode.FOLLOW)fail("Formation resumed after clear");
+                    if(ticks-cleared<12)return;
+                    System.out.println("FORMATION PASS three bots lined up, followed five blocks and cleared in "+ticks+" ticks");
+                }catch(RuntimeException|Error e){cleanup();throw e;}
+                cleanup();h.succeed();
+            }
+        }
+        var test=new Line();
         try {test.start();h.onEachTick(test);}
         catch(RuntimeException|Error e){test.cleanup();throw e;}
     }

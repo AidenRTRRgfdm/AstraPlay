@@ -162,6 +162,29 @@ public final class PlatformCheck {
         check(painted.painted() && painted.blocks.size()==16 && painted.height==8 &&
                 painted.blocks.getLast().getY()==7 && painted.paint(painted.blocks.getFirst())==24 &&
                 painted.paint(painted.blocks.getLast())==25,"multi-color design with cutout and empty layers");
+        check(GoalPlan.webPlan("{\"steps\":["+arch+"]}","build an arch").steps.size()==1,"online design");
+        for(var invalid:List.of(logs,castle,custom,arch+","+logs,arch+","+arch)){
+            try{GoalPlan.webPlan("{\"steps\":["+invalid+"]}","build an arch");throw new AssertionError("web action accepted");}
+            catch(IllegalArgumentException expected){}
+        }
+        String shape="""
+            {"steps":[{"action":"FORMATION","args":[7,3,15],"material":"ANY","boxes":[[-4,2],[0,2],[4,2]]}]}
+            """;
+        var arrangement=GoalPlan.parse(shape).steps.getFirst().goal();
+        check(arrangement.offsets().size()==3 && arrangement.z()==15 && arrangement.offsets().getFirst().right()==-4,"freeform formation");
+        for(String bad:List.of(shape.replace("7,3,15","8,3,15"),shape.replace("7,3,15","0,3,15"),
+                shape.replace("7,3,15","7,0,15"),shape.replace("[-4,2]","[0,2]"),
+                shape.replace("[-4,2]","[0,0]"),shape.replace("[4,2]","[97,2]"))){
+            try{GoalPlan.parse(bad);throw new AssertionError("Invalid formation accepted");}
+            catch(IllegalArgumentException expected){}
+        }
+        var legacy=Blueprint.custom(Blueprint.Material.ANY,List.of(new int[]{0,0,0,5,5,2}));
+        var colored=CreativePalette.decorate(legacy,"build something red and blue");
+        check(colored.blocks.equals(legacy.blocks) && colored.blocks.stream().map(colored::paint).distinct().count()==2 &&
+                colored.blocks.stream().allMatch(p->colored.paint(p)==12 || colored.paint(p)==15),"legacy palette");
+        check(CreativePalette.decorate(corner,null)==corner && CreativePalette.decorate(painted,null)==painted,"explicit wood or colors preserved");
+        var legacyDuck=GoalPlan.parse("{\"steps\":["+custom.replace("WOOD","ANY")+"]}","build me a duck").steps.getFirst().build();
+        check(legacyDuck.painted() && legacyDuck.blocks.stream().anyMatch(p->legacyDuck.paint(p)==5),"upgrade a plain duck");
         var copy=Blueprint.restoreVoxels(painted.kind,painted.material,painted.width,painted.depth,painted.voxels());
         check(copy.blocks.equals(painted.blocks) && java.util.Arrays.equals(copy.voxels(),painted.voxels()),"painted plan save");
         for(String bad:List.of(arch.replace(",24]",",26]"),arch.replace(",24]",",-1]"),
@@ -170,6 +193,9 @@ public final class PlatformCheck {
             try{GoalPlan.parse(sequence.replace(custom,bad));throw new AssertionError("Invalid sculpture accepted");}
             catch(IllegalArgumentException expected){}
         }
+        check(!GoalPlan.supportsLocal("unknownxyz") && !GoalPlan.supportsLocal("web build a duck") &&
+                !GoalPlan.supportsLocal("ai build a duck") && GoalPlan.supportsLocal("build me a duck") &&
+                GoalPlan.supportsLocal("guard me") && GoalPlan.supportsLocal("build a wall then follow me"),"offline edits");
         var duck=Sculptures.parse("build me a duck");
         check(duck!=null && duck.painted() && duck.blocks.stream().map(duck::paint).distinct().count()>=5,"local duck detail");
         for(String size:List.of("small","medium","big","giant")){
@@ -251,7 +277,16 @@ public final class PlatformCheck {
             pilot.clearGoal();
             check(!pilot.hasGoal() && pilot.takePlan()==null && pilot.goalError().isEmpty(),"clear queued plan");
             pilot.restoreCalls(Pilot.RUN_LIMIT);
-            check(pilot.requestGoal("build a castle")!=null && !pilot.hasGoal(),"plan respects session limit");
+            check(pilot.status().contains("Goals available"),"distinguish auto strategy from account usage");
+            for(int i=0;i<15;i++){
+                check(pilot.requestGoal("build a castle",i%2==0)==null && pilot.hasGoal(),"host goals after full auto budget");
+                pilot.clearGoal();
+                check(pilot.callsUsed()==Pilot.RUN_LIMIT,"manual goals preserve automatic budget");
+            }
+        }
+        try(var duel=new Pilot(true)){
+            duel.restoreCalls(Pilot.DUEL_LIMIT);
+            check(duel.requestGoal("flank")==null && duel.hasGoal(),"manual stance after duel strategy");
         }
     }
     private static void cli(Path root)throws Exception{
@@ -260,6 +295,10 @@ public final class PlatformCheck {
         check(exe!=null,"native Codex CLI not found");
         var args=new ArrayList<>(Pilot.command(exe,root.resolve("schema.json"),root.resolve("answer.json")));
         check(args.containsAll(List.of("--ephemeral","read-only","--output-schema","--ignore-user-config",Pilot.MODEL)),"planner options");
+        var web=Pilot.command(exe,root.resolve("schema.json"),root.resolve("answer.json"),true);
+        check(web.contains("web_search=\"live\"") && args.contains("web_search=\"disabled\"") &&
+                web.containsAll(List.of("read-only","shell_tool","--ephemeral")),"web opt-in");
+        check(Pilot.referenceRequest("public bird").equals("{\"host_goal\":\"public bird\"}"),"no gameplay data in the web request");
         args.add(args.indexOf("exec")+1,"--help");
         var pb=new ProcessBuilder(args).directory(root.toFile()).redirectErrorStream(true);
         CodexInstallation.environment(pb);
