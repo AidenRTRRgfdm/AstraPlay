@@ -1206,6 +1206,114 @@ public class SmokeTest {
         catch(RuntimeException|Error e){test.cleanup();throw e;}
     }
 
+    // Reuse the high-altitude space only after the portal fixtures have cleared.
+    @GameTest(setupTicks=340,maxTicks=2100,skyAccess=true)
+    public void creativeCrowd(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-42);
+        var floor=BlockPos.betweenClosed(camp.offset(-20,-1,-15),camp.offset(20,-1,29));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"SculptureHost",Vec3.atBottomCenterOf(camp));
+        int helpers=Boolean.parseBoolean(System.getenv("ASTRAPLAY_TEST_CROWD"))?100:10;
+        class Crowd implements Runnable {
+            Session game;
+            BuildProject site;
+            boolean house,resumed;
+            void clearSite(){
+                if(site!=null)for(var p:site.plan.blocks)
+                    world.setBlock(site.origin.offset(p),Blocks.AIR.defaultBlockState(),18);
+            }
+            void cleanup(){
+                if(game!=null)game.close();
+                host.getTextFilter().leave();
+                clearSite();
+                for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+            }
+            void start(){
+                game=Session.start(102,host,Session.Mode.FOLLOW,false,false,null);
+                game.team.resize(helpers,Crew.Job.GUARD);
+                for(int i=0;game.team.pending()>0 && i<150;i++)game.team.tick();
+                game.keepOnClose();
+                game.supplies.set(SupplyLink.Mode.FULL);
+                if(game.team.size()!=helpers || !game.setCreative(true,null))h.fail("Missing Creative builders");
+                order("build me a duck");
+            }
+            void order(String prompt){
+                if(!game.prompt(prompt) || game.project==null || !game.project.plan.painted())
+                    h.fail("Expected a colored plan for "+prompt);
+                site=game.project;
+                // Start the entire crew on the very blocks they have to place.
+                var base=site.plan.blocks.stream().filter(p->p.getY()==0).toList();
+                if(base.isEmpty())h.fail("No foundation to crowd");
+                int i=0;
+                for(var bot:game.actors()){
+                    var feet=site.origin.offset(base.get(i++%base.size()));
+                    bot.snapTo(Vec3.atBottomCenterOf(feet),0,0);
+                    bot.connection.resetPosition();bot.setDeltaMovement(Vec3.ZERO);bot.setOnGround(true);
+                }
+            }
+            void reload(){
+                var data=game.saveSession().copy();
+                game.close();
+                game=Session.loadSession(host,data);
+                for(var actor:game.actors())((Avatar)actor).join();
+                game.keepOnClose();
+                if(game.project==null || !game.project.origin.equals(site.origin) ||
+                        !game.project.plan.painted() || !game.project.plan.blocks.equals(site.plan.blocks) ||
+                        !java.util.Arrays.equals(game.project.plan.voxels(),site.plan.voxels()))
+                    h.fail("Lost occupied cells, colors or gaps in the saved build");
+                site=game.project;resumed=true;
+            }
+            void checkBuild(){
+                var plan=site.plan;
+                if(!site.done() || site.builders()<2 || game.actors().size()!=helpers+1 ||
+                        game.actors().stream().anyMatch(bot->!bot.isCreative() || !bot.getInventory().isEmpty()))
+                    h.fail("Incomplete team build or mutated pack");
+                var plot=new net.minecraft.world.phys.AABB(site.origin.getX(),world.getMinY(),site.origin.getZ(),
+                        site.origin.getX()+plan.width,world.getMaxY()+1,site.origin.getZ()+plan.depth);
+                for(var bot:game.actors())if(plot.intersects(bot.getBoundingBox()))
+                    h.fail("Builder stayed inside the finished plot at "+bot.position().subtract(Vec3.atBottomCenterOf(site.origin)));
+                var colors=new java.util.HashSet<Integer>();
+                for(var p:BlockPos.betweenClosed(BlockPos.ZERO,new BlockPos(plan.width-1,plan.height-1,plan.depth-1))){
+                    int paint=plan.paint(p);
+                    var block=world.getBlockState(site.origin.offset(p));
+                    if(paint==0?!block.isAir():block.getBlock().asItem()!=BuildSupply.paint(paint))
+                        h.fail("Wrong material or filled gap at "+p.toShortString());
+                    colors.add(paint);
+                }
+                if(house){
+                    int x=plan.width/2,z=plan.depth/2;
+                    if(!colors.contains(19) || plan.paint(new BlockPos(x,2,z))!=0 ||
+                            plan.blocks.stream().noneMatch(p->p.getX()==x && p.getZ()==z && p.getY()>=4))
+                        h.fail("House needs windows, an open interior and a roof");
+                } else if(!resumed || !colors.containsAll(java.util.List.of(2,5,16)))
+                    h.fail("Duck needs a yellow body, orange bill and black eyes after reloading");
+            }
+            @Override public void run(){
+                if(game.a.isRemoved())return;
+                try {
+                    if(!game.tick() || h.getTick()>=2090)h.fail("Crew blocked the building site");
+                    if(game.project!=null){
+                        if(!resumed && h.getTick()%5==0){
+                            long placed=site.plan.blocks.stream().filter(p->!world.isEmptyBlock(site.origin.offset(p))).count();
+                            if(placed>=site.plan.blocks.size()/2 && placed<site.plan.blocks.size())reload();
+                        }
+                        return;
+                    }
+                    checkBuild();
+                    if(!house){clearSite();house=true;order("build me a house");return;}
+                    System.out.println("CREATIVE CROWD PASS "+(helpers+1)+" bots, duck reload, house windows and roof in "+h.getTick()+" ticks");
+                }catch(RuntimeException|Error e){
+                    System.out.println("CREATIVE CROWD FAIL "+site.debug());cleanup();throw e;
+                }
+                cleanup();h.succeed();
+            }
+        }
+        var test=new Crowd();
+        try {test.start();h.onEachTick(test);}
+        catch(RuntimeException|Error e){test.cleanup();throw e;}
+    }
+
     @GameTest(maxTicks=260,skyAccess=true)
     public void promptGoals(GameTestHelper h){
         var world=h.getLevel();

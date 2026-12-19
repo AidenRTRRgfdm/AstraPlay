@@ -156,6 +156,54 @@ public final class PlatformCheck {
         var corner=steps.get(2).build();
         check(corner.kind==Blueprint.Kind.CUSTOM && corner.material==Blueprint.Material.WOOD &&
                 corner.blocks.size()==18 && corner.width==5 && corner.depth==5,"custom corner wall");
+        String arch=custom.replace("[0,0,0,4,1,0],[0,0,1,0,1,4]",
+                "[0,0,0,4,4,0,24],[1,0,0,3,3,0,0],[1,7,0,3,7,0,25]").replace("WOOD","ANY");
+        var painted=GoalPlan.parse(sequence.replace(custom,arch)).steps.getLast().build();
+        check(painted.painted() && painted.blocks.size()==16 && painted.height==8 &&
+                painted.blocks.getLast().getY()==7 && painted.paint(painted.blocks.getFirst())==24 &&
+                painted.paint(painted.blocks.getLast())==25,"multi-color design with cutout and empty layers");
+        var copy=Blueprint.restoreVoxels(painted.kind,painted.material,painted.width,painted.depth,painted.voxels());
+        check(copy.blocks.equals(painted.blocks) && java.util.Arrays.equals(copy.voxels(),painted.voxels()),"painted plan save");
+        for(String bad:List.of(arch.replace(",24]",",26]"),arch.replace(",24]",",-1]"),
+                arch.replace(",24]","]"),arch.replace(",25]","]"),arch.replace("4,4,0,24","4,32,0,24"),
+                arch.replace(",24]",",0]").replace(",25]",",0]"))){
+            try{GoalPlan.parse(sequence.replace(custom,bad));throw new AssertionError("Invalid sculpture accepted");}
+            catch(IllegalArgumentException expected){}
+        }
+        var duck=Sculptures.parse("build me a duck");
+        check(duck!=null && duck.painted() && duck.blocks.stream().map(duck::paint).distinct().count()>=5,"local duck detail");
+        for(String size:List.of("small","medium","big","giant")){
+            var bird=Sculptures.parse("build a "+size+" duck");
+            var eyes=bird.blocks.stream().filter(p->bird.paint(p)==16).toList();
+            check(eyes.stream().anyMatch(p->p.getX()<bird.width/2) &&
+                    eyes.stream().anyMatch(p->p.getX()>bird.width/2) &&
+                    eyes.stream().allMatch(p->p.getZ()<Math.round(3*bird.width/11f)),
+                    size+" duck has front eyes only");
+        }
+        String repeated="""
+            {"steps":[{"action":"CUSTOM","args":[],"material":"ANY","boxes":[
+            [3,0,3,11,6,12,1],[4,9,2,10,14,7,1],[3,10,3,11,13,6,1],
+            [5,12,2,5,13,2,16],[9,12,2,9,13,2,16],[3,12,3,3,13,4,16],[11,12,3,11,13,4,16]]}]}
+            """;
+        var fixed=GoalPlan.parse(repeated,"build me a duck").steps.getFirst().build();
+        check(fixed.blocks.stream().filter(p->fixed.paint(p)==16).count()==4 &&
+                fixed.blocks.stream().filter(p->fixed.paint(p)==16).allMatch(p->p.getZ()==0),"one pair of front eyes");
+        for(String keep:List.of("build a four-eyed duck","build a robot")){
+            var other=GoalPlan.parse(repeated,keep).steps.getFirst().build();
+            check(other.blocks.stream().filter(p->other.paint(p)==16).count()==12 &&
+                    other.blocks.equals(fixed.blocks),"preserve requested markings and geometry");
+        }
+        check(Sculptures.parse("don't build a duck")==null && Sculptures.parse("build a duck in a top hat")==null,
+                "preserve custom details for the planner");
+        for(var type:List.of(Blueprint.Kind.CASTLE,Blueprint.Kind.TOWER)){
+            var coloredFort=Fort.design(Blueprint.of(type,Blueprint.Material.ANY,0),true);
+            check(coloredFort.painted() && coloredFort.height>8 && coloredFort.blocks.stream().map(coloredFort::paint).distinct().count()>=6,"Creative coloredFort detail");
+            for(int n=5;n<=64;n++){
+                var scaled=Fort.design(Blueprint.of(type,Blueprint.Material.WOOD,n));
+                check(scaled.width==n && scaled.depth==n,"Creative fort dimensions");
+            }
+        }
+        check(GoalPlan.local("build a blue duck then guard me",true).steps.size()==2,"creative goal sequence");
         check(GoalPlan.parse("{\"steps\":[]}").steps.isEmpty(),"planner can decline unsupported actions");
         String many="{\"steps\":["+(logs+",").repeat(39)+logs+"]}";
         check(GoalPlan.parse(many).steps.size()==40,"long action sequence");
