@@ -1,19 +1,29 @@
 **Minecraft Java 1.21.11 · Fabric Loader 0.18.4+ · Fabric API · Java 21**
 
-Use **Save and Quit** before updating. Close Minecraft and replace the old AstraPlay JAR in your profile’s mods folder with **AstraPlay-1.21.11-1.6.3.jar** on macOS or Windows.
+Use **Save and Quit** before updating. Close Minecraft and replace the old AstraPlay JAR in your profile’s mods folder with **AstraPlay-1.21.11-1.6.4.jar** on macOS or Windows.
 
-### Build together in Creative
+**Run locally** stays available for any nonblank goal, even after a failed attempt. It only runs built-in actions and patterns. If a goal is unfamiliar, edit the text in place or deliberately choose an online option. Use `/astra goal local build me a duck` to request the built-in design in an Astra group.
 
-1. Enable commands in a world you host and start a Local team with `/astra follow 3 full`.
-2. Run `/astra gamemode creative`. You need permission to use `/gamemode`.
-3. Open **J → Goal** or `/astra goal`. The panel starts blank without autofill. Type `build me a duck` and choose **Run locally**. Leave a flat, clear 13 × 15 area nearby.
+### Team formations with Astra
 
-The duck has a single pair of eyes on the front. Try `build me a house` for a lit cottage or `build me a castle` for four roofed towers and an open courtyard. These designs work offline. Spare helpers move outside the plot so builders can finish the last blocks.
+With an active **GPT-6.3 Astra** group, try `/astra goal follow me in a straight line`. In a **Local** group, open **J → Goal**, type `follow me in a straight line` and choose **Send to Astra**. Formations use the host’s signed-in Codex CLI. **Run locally** handles built-in goals only.
 
-### Ask for a custom design
+Describe the shape in your own words. Try `Walk behind me in a V, three blocks apart, for 45 seconds`. Astra can arrange separate bots in single file, side by side, in a circle, V or grid, along a left or right diagonal, or in a custom pattern. Ask for 1–8 blocks of spacing. The team turns with you. Obstacles and unloaded terrain can split a long line into rows. Use `/astra goal clear` to cancel.
 
-Choose **Send to Astra** or try `/astra goal ai build a red and white lighthouse with a blue roof`. A Local team stays Local after that request. The host needs a signed-in Codex CLI with GPT-6.3 Astra access. Requests share the prompt and a gameplay summary and count toward the host’s usage. See **J → Activity → Astra plans** for decisions.
+### Look up a public subject with Web build
 
-Use up to 240 characters. Creative designs can use 25 block types, including all 16 concrete colors, with room for windows, overhangs and hollow interiors. Builds fit within 64 × 64 × 32 blocks. Colored designs need a Creative builder. Switch back to Survival with `/astra gamemode survival` for gathering and builds that use real materials.
+Start a Follow group in a world you host with `/astra follow 3 full`. Try `/astra goal web build a European bee-eater` or enter `build a European bee-eater` in **J → Goal** and choose **Web build**. An unsupported build may reopen the panel with that option. Other planner requests keep web search disabled.
 
-[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.3/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.3/CHANGELOG.md)
+Each Web build uses one request through the host’s signed-in Codex CLI with GPT-6.3 Astra access. AstraPlay sends only your prompt and omits the game summary. Search terms may reach search providers. **Use public subjects only and leave out private details.** The mod accepts one colored blueprint and rejects gameplay commands. Results vary. See **J → Activity → Astra plans** for decisions.
+
+### Manual goals and automatic strategy
+
+AstraPlay sets no request-count cap on manual `/astra goal` prompts, **Send to Astra** or **Web build**. Manual requests leave the automatic strategy budget untouched. Only automatic strategy is capped at 12 requests per team or one per duel. The host’s account usage and provider limits still apply to all Astra calls.
+
+### Start a design in Creative
+
+Try `/astra goal build me a duck` in a Local group without a Codex account. Leave a flat, clear 13 × 15 area nearby. If your team is in Survival, the design waits for Creative. Run `/astra gamemode creative` to start it or `/astra goal clear` to cancel. You need permission to use `/gamemode`. Bots never change modes automatically.
+
+Creative builders can add trim and accents to uncolored walls, platforms and custom shapes with no fixed material. Switching modes leaves existing blocks untouched. Survival builds still use real supplies.
+
+[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.4/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.4/CHANGELOG.md)

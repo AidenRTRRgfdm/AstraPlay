@@ -9,7 +9,7 @@ Build with Creative bots, run a Survival team, practice PvP or start a Manhunt i
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.3.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.4.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,6 +37,12 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
+## Team formations with Astra
+
+With an active **GPT-6.3 Astra** group, try `/astra goal follow me in a straight line`. In a **Local** group, open **J → Goal**, type `follow me in a straight line` and choose **Send to Astra**. Formations use the host’s signed-in Codex CLI. **Run locally** handles built-in goals only.
+
+Describe the shape in your own words. Try `Walk behind me in a V, three blocks apart, for 45 seconds`. Astra can arrange separate bots in single file, side by side, in a circle, V or grid, along a left or right diagonal, or in a custom pattern. Ask for 1–8 blocks of spacing. The team turns with you. Obstacles and unloaded terrain can split a long line into rows. Use `/astra goal clear` to cancel.
+
 ## Creative bots
 
 1. Enable commands in a world you host. Start a **Local** co-op group with `/astra follow 3 full`.
@@ -58,15 +64,29 @@ Try these built-in designs without a Codex account. The clear area includes a on
 
 Creative builders fly to their own sections and place blocks without supplies. Spare helpers spread out beyond the plot to keep the next placements clear. A colored build needs at least one Creative bot in the leader’s dimension. Survival teammates stay clear of that project.
 
+**Waiting for Creative?** If you ask a Survival team to `build me a duck`, the group keeps the detailed design until a Creative builder is available. Run `/astra gamemode creative` to start it or `/astra goal clear` to cancel. You don’t need to send the prompt again. A goal never changes a bot’s game mode on its own.
+
 Return the group to Survival with `/astra gamemode survival` or change one bot with `/astra gamemode survival Astra_1`. You, your guests and other groups keep your own modes. New groups start in Survival. **Save and Quit** preserves the group setting and individual modes. Use Survival for gathering and speedruns because Creative mining drops no resources.
 
 ### Custom designs with Astra
 
-Try `Build a red and white lighthouse with glass windows, a blue roof and a glowstone beacon` and choose **Send to Astra**. The chat equivalent is `/astra goal ai build a red and white lighthouse with glass windows, a blue roof and a glowstone beacon`. This works for one request from a Local group. If Local doesn’t recognize a goal, it offers the text for review before you send it.
+Try `Build a red and white lighthouse with glass windows, a blue roof and a glowstone beacon` and choose **Send to Astra**. The chat equivalent is `/astra goal ai build a red and white lighthouse with glass windows, a blue roof and a glowstone beacon`. You can send individual requests from a Local group. If Local doesn’t recognize a goal, it offers the text for review before you send it.
 
-The host needs a signed-in Codex CLI with GPT-6.3 Astra access. Sending a request shares your prompt and a gameplay summary, uses the host’s account and leaves a Local group in Local mode. Keep private details out of prompts. Check **J → Activity → Astra plans** for decisions.
+The host needs a signed-in Codex CLI with GPT-6.3 Astra access. **Send to Astra** shares your prompt and a gameplay summary, uses the host’s account and leaves a Local group in Local mode. Keep private details out of prompts. Check **J → Activity → Astra plans** for decisions.
 
 Creative designs can leave gaps for rooms, arches and overhangs. The **25-block palette** includes all 16 concrete colors, stone bricks, oak planks, glass, oak logs, spruce planks, bricks, cobblestone, gold blocks and glowstone.
+
+If a Creative wall, platform or custom shape arrives without colors or a fixed material, AstraPlay adds trim and accents without changing its shape. It can use colors named in the prompt. The default palette uses oak, spruce, stone bricks and glowstone. Switching to Creative leaves placed blocks untouched. For a fresh design, clear the old goal and ask again on an empty plot.
+
+**Run locally** stays available for any nonblank goal, even after a failed attempt. It only runs built-in actions and patterns. If a goal is unfamiliar, edit the text in place or deliberately choose an online option. Use `/astra goal local build me a duck` to request the built-in design in an Astra group.
+
+### Web build
+
+For an unfamiliar public subject, try `/astra goal web build a European bee-eater`. Or open **J → Goal**, enter `build a European bee-eater` and choose **Web build**. Use a Follow or Speedrun group you host. If a build request comes back without a design, the panel may reopen with your text and the Web build option. A search starts only when you choose it or use the `web` prefix.
+
+**Use public subjects only.** Each Web build uses one request through the host’s signed-in Codex CLI. AstraPlay sends only your prompt and omits the gameplay summary. Search terms may reach search providers. Leave out private details. All other planner requests keep web search disabled.
+
+Astra looks up the subject’s appearance. The mod accepts a single colored blueprint and rejects gameplay commands or extra steps. Results vary, and a search may return no design. Try a more specific public name or describe the shape and colors with **Send to Astra**.
 
 ## Survival builds and longer plans
 
@@ -110,9 +130,11 @@ With commands enabled, type `/tp @a[tag=astraplay] @s` in chat to bring bots fro
 
 1. Install the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) for macOS or Windows. Open Terminal or PowerShell, run `codex` and sign in with ChatGPT.
 2. Enter `/model` in Codex to check whether [GPT-6.3 Astra is available on your account](https://learn.chatgpt.com/docs/models). Restart your launcher after installing the CLI.
-3. For ongoing strategy, select **J → GPT-6.3 Astra** before starting a group. For a single prompt, use **Send to Astra** in a Local group. Open **J → Activity → Astra plans** to see the decisions. The calls use temporary CLI sessions and do not create a sidebar chat.
+3. For ongoing strategy, select **J → GPT-6.3 Astra** before starting a group. To send individual prompts, use **Send to Astra** in a Local group. Open **J → Activity → Astra plans** to see the decisions. The calls use temporary CLI sessions and do not create a sidebar chat.
 
-The host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The automatic summary omits chat, player names, seed and exact coordinates. Sending a goal to Astra includes the text you enter, even from a Local group. A group can make up to 12 requests, or one for a duel. These count toward the host’s usage. Astra can combine supported actions and design bounded layouts. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
+For ordinary planning, the host’s CLI receives a short snapshot of gameplay, including health, resource counts and nearby threats. The automatic summary omits chat, player names, seed and exact coordinates. **Send to Astra** includes the text you enter, even from a Local group. **Web build** sends only the prompt and enables search for that one request. Astra can combine supported actions and design bounded layouts. The game continues locally if the CLI or model is unavailable. The download includes no account, key or model access.
+
+AstraPlay sets no request-count cap on manual `/astra goal` prompts, **Send to Astra** or **Web build**. Manual requests leave the automatic strategy budget untouched. Only automatic strategy is capped at 12 requests per team or one per duel. The host’s account usage and provider limits still apply to all Astra calls.
 
 ## Multiplayer and skins
 
