@@ -59,6 +59,7 @@ final class Session implements AutoCloseable {
     final Avatar b;
     final boolean self;
     private boolean inScreen,packing;
+    boolean creativeHelpers;
     private int overrideUntil;
     private Combat.Stance override;
     private String order="";
@@ -137,6 +138,7 @@ final class Session implements AutoCloseable {
         data.putString("mode",mode.name());
         data.putInt("skin",creatorFirst);
         data.putBoolean("self",self);
+        if(creativeHelpers)data.putBoolean("creativeHelpers",true);
         if(pilot!=null)data.putInt("calls",pilot.callsUsed());
         data.putBoolean("paused",paused);
         data.putBoolean("hud",hud);
@@ -201,6 +203,7 @@ final class Session implements AutoCloseable {
                 Math.clamp(data.getIntOr("skin",CreatorSkins.OFF),CreatorSkins.OFF,CreatorSkins.NAMES.size()-1),true);
         // Never start a CLI process or take the host's controls just by opening a save.
         s.paused=self || ai || data.getBooleanOr("paused",false);
+        s.creativeHelpers=s.team!=null && data.getBooleanOr("creativeHelpers",false);
         if(ai)s.pilot.restoreCalls(data.getIntOr("calls",0));
         s.hud=data.getBooleanOr("hud",true);
         s.ticks=TaskState.number(data,"ticks",Integer.MAX_VALUE/2);
@@ -279,7 +282,7 @@ final class Session implements AutoCloseable {
     }
     private void endTask() {
         if(task==null && project==null)return;
-        if(project!=null){project=null;team.afterPack();}
+        if(project!=null){project.land(this);project=null;team.afterPack();}
         task=null;
         first.reset();
         first.recovery.clear();
@@ -303,7 +306,9 @@ final class Session implements AutoCloseable {
         resetOrder(true);
         first.reset();team.afterPack();
         project=found;
-        message("Team build • "+project.status()+" • "+BuildSupply.availableCount(first.bag,plan.material)+" blocks ready in leader’s pack");
+        String supply=actors().stream().anyMatch(ServerPlayer::isCreative)?"Creative builders ready":
+                BuildSupply.availableCount(first.bag,plan.material)+" blocks ready in leader’s pack";
+        message("Team build • "+project.status()+" • "+supply);
         return true;
     }
 
@@ -499,8 +504,26 @@ final class Session implements AutoCloseable {
         gear.mode=mode;
         message((actor==owner?"You":actor.getPlainTextName())+" • Armor "+mode.name().toLowerCase(Locale.ROOT));
     }
+    // The host may lead a group in Play as me. Only synthetic players can be targets.
+    boolean setCreative(boolean creative,String name) {
+        if(team==null)return reject("Bot game modes are for co-op groups. Duels and Manhunt keep their rules.");
+        String target;
+        if(name==null){
+            var group=actors();
+            if(group.isEmpty() && team.pending()==0)return reject("Add a bot to this group first.");
+            creativeHelpers=creative;
+            for(var member:group)if(member instanceof Avatar bot)bot.creative(creative);
+            target="All bots in this group and new helpers";
+        } else {
+            if(!(named(name) instanceof Avatar bot))return reject("No bot named "+name+" in this group.");
+            bot.creative(creative);
+            target=bot.getPlainTextName();
+        }
+        message(target+" • "+(creative?"Creative":"Survival"));
+        return true;
+    }
     private AstraPlay.BotTarget target(ServerPlayer p,int n) {
-        return new AstraPlay.BotTarget(p.getPlainTextName(),p.getUUID(),n,p.getArmorValue(),gear(p).mode.name(),p==a && runner!=null || team!=null && team.runner(p),team==null?"":team.job(p));
+        return new AstraPlay.BotTarget(p.getPlainTextName(),p.getUUID(),n,p.getArmorValue(),gear(p).mode.name(),p==a && runner!=null || team!=null && team.runner(p),team==null?"":team.job(p),p.isCreative());
     }
     private java.util.List<AstraPlay.BotTarget> targets() {
         var list=new java.util.ArrayList<AstraPlay.BotTarget>();

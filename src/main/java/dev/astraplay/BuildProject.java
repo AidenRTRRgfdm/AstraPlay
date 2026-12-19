@@ -10,7 +10,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** One shared building site per group. Jobs reserve actual block positions,
- * not stacks. Only a successful Survival placement advances the plan. */
+ * not stacks. Only a successful block placement advances the plan. */
 final class BuildProject {
     BlockPos origin,center;
     final Blueprint plan;
@@ -33,7 +33,7 @@ final class BuildProject {
     private static final class Job {
         BlockPos target,stand,avoid;
         int expires,again,count,tries;
-        boolean gathering;
+        boolean gathering,creative;
         Vec3 position;
         String action;
     }
@@ -235,10 +235,13 @@ final class BuildProject {
         int first=missing.nextSetBit(0);
         if(todo.isEmpty() || origin.getY()+plan.blocks.get(first).getY()!=layer)selectLayer(first);
         if(clock-lastChange>2400)return "Build paused too long • check materials and access at "+center.toShortString();
-        if(clock-lastChange==300 || clock-lastChange==1200)
-            s.message(status()+" • check the path and supply "+switch(plan.material){
+        if(clock-lastChange==300 || clock-lastChange==1200){
+            if(s.actors().stream().anyMatch(bot->bot.isCreative() && bot.level()==world))
+                s.message(status()+" • check the path and leave space above the build");
+            else s.message(status()+" • check the path and supply "+switch(plan.material){
                 case WOOD -> "logs or planks";case STONE -> "stone or cobblestone";default -> "planks or stone";
             }+" in J → Inventory");
+        }
         if(clock%20==0)claims.entrySet().removeIf(e->e.getValue().expires<clock);
         work(s.first,s.runner!=null?s.runner:leadSkills(s.first));
         return null;
@@ -264,6 +267,8 @@ final class BuildProject {
     // visible from there, either on foot or at the top of a normal jump.
     private BlockPos station(Worker w,Job j,BlockPos target){
         var bot=w.bot;
+        if(j.creative && Terrain.open(world,target.above()) && Terrain.open(world,target.above(2)))
+            return target.above();
         BlockPos best=null;
         double score=Double.MAX_VALUE;
         int y=target.getY()-origin.getY();
@@ -274,12 +279,13 @@ final class BuildProject {
             if(!world.isLoaded(floor))continue;
             // A builder can work from a lower step or the previous level
             // of a tall build. Start near the target, never scan the tower.
-            int h=Math.max(0,y-2);
-            int max=plan.height>5?y+1:Math.min(2,y+1);
+            int h=j.creative?y:Math.max(0,y-2);
+            int max=j.creative || plan.height>5?y+1:Math.min(2,y+1);
             while(h<=max && solid(world,floor.above(h)))h++;
             if(h>max)continue;
             var at=floor.above(h);
-            if(!Terrain.stand(world,at) || !world.getFluidState(at).isEmpty() || !free(at,j))continue;
+            if(j.creative?(!Terrain.open(world,at) || !Terrain.open(world,at.above())):!Terrain.stand(world,at))continue;
+            if(!world.getFluidState(at).isEmpty() || !free(at,j))continue;
             boolean jump=h+1<y;
             if(jump && !Terrain.open(world,at.above(2)))continue;
             double cost=bot.distanceToSqr(Vec3.atBottomCenterOf(at))+.3*distance+(jump?1:0)+
@@ -308,15 +314,43 @@ final class BuildProject {
         return null;
     }
     private boolean place(Worker w,net.minecraft.world.item.Item item,BlockPos p) {
-        if(w.hands.place(item,p))return true;
         var bot=w.bot;
-        if(!world.isLoaded(p) || !world.getBlockState(p).isAir() || !bot.isWithinBlockInteractionRange(p,0)
+        boolean creative=BuildSupply.creative(w);
+        if(!creative && w.hands.place(item,p))return true;
+        if(!world.isLoaded(p) || !bot.isWithinBlockInteractionRange(p,0)
                 || bot.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(p)))return false;
+        var state=world.getBlockState(p);
+        if(!state.isAir() && !(creative && (state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN))))return false;
         var hit=aim(w,p,bot.getEyePosition());
-        if(hit==null || !w.bag.equip(item))return false;
+        if(hit==null)return false;
+        if(creative)return BuildSupply.useCreative(w,item,hit);
+        if(!w.bag.equip(item))return false;
         Drive.sneak(bot,true);
         try{return w.hands.use(hit) && world.getBlockState(p).getBlock().asItem()==item;}
         finally{Drive.sneak(bot,false);}
+    }
+
+    // Rise clear of the current row even when all the remaining jobs are
+    // claimed. Normal player collision still applies throughout the flight.
+    private void fly(Worker w,BlockPos station){
+        var bot=w.bot;
+        if(!bot.getAbilities().flying){
+            bot.getAbilities().flying=true;
+            bot.onUpdateAbilities();
+        }
+        Vec3 goal=station==null?new Vec3(bot.getX(),layer+1.16,bot.getZ()):
+                Vec3.atBottomCenterOf(station).add(0,.16,0);
+        Vec3 d=goal.subtract(bot.position());
+        if(station!=null)Drive.look(bot,goal);
+        double scale=.34/Math.max(.34,d.horizontalDistance());
+        bot.setDeltaMovement(d.x*scale,Math.clamp(d.y,-.3,.3),d.z*scale);
+    }
+    void land(Session s){
+        for(var bot:s.actors())if(bot instanceof Avatar && bot.isCreative() && bot.getAbilities().flying){
+            bot.setDeltaMovement(Vec3.ZERO);
+            bot.getAbilities().flying=false;
+            bot.onUpdateAbilities();
+        }
     }
     private double distanceToTile(int key,Vec3 at){
         double x=at.x-origin.getX()-(key%TILE_STRIDE)*8-4;
@@ -357,13 +391,20 @@ final class BuildProject {
     }
     void work(Worker w,Runner skills){
         var bot=w.bot;
-        w.begin();
+        boolean creative=BuildSupply.creative(w);
+        if(creative)Drive.idle(bot);else w.begin();
         if(!sameWorld(w))return;
         var job=people.computeIfAbsent(bot.getUUID(),unused->new Job());
+        if(creative!=job.creative){
+            release(job);w.reset();
+            job.creative=creative;job.gathering=false;job.again=0;
+            bot.stopUsingItem();
+        }
         job.position=bot.position();job.action=w.action;
         if(bot instanceof Avatar avatar)avatar.crossing();
-        if(w.escapeHazard() || skills.trip.escapeLava() || skills.defend(7) || w.bag.eat())return;
+        if(!creative && (w.escapeHazard() || skills.trip.escapeLava() || skills.defend(7) || w.bag.eat()))return;
         if(!ready || todo.isEmpty()){w.action=search==null?"Checking build progress":status();return;}
+        if(creative)fly(w,null);
         if(job.target!=null && (claims.get(job.target)!=job || !todo.containsKey(job.target)
                 || job.target.getY()!=layer || job.expires<=clock))retry(w,job);
         if(clock<job.again)return;
@@ -396,6 +437,7 @@ final class BuildProject {
         }
         if(job.target==null && !assign(w,job)){
             w.action="Waiting for a free section";
+            if(creative)return;
             // Stay near the inside of the walls. A worker below a pending
             // battlement can help on the jump even if a teammate is en route.
             if(layer>=origin.getY()+2 && bot.getY()>=layer-2 && tiles.entrySet().stream().anyMatch(r->
@@ -420,6 +462,7 @@ final class BuildProject {
         var target=job.target;
         w.action="Building "+title+" • row "+(layer-origin.getY()+1);
         var stand=job.stand;
+        if(creative){fly(w,stand);return;}
         var delta=Vec3.atBottomCenterOf(stand).subtract(bot.position());
         if(delta.horizontalDistance()<.33 && Math.abs(delta.y)<1.4) {
             Drive.look(bot,Vec3.atBottomCenterOf(target));
@@ -433,7 +476,7 @@ final class BuildProject {
     private void placed(Worker w,Job job,BlockPos target) {
         remove(target);lastChange=clock;job.count++;job.tries=0;
         release(job);job.again=clock+4;job.avoid=null;
-        if(w.bag.link!=null)w.bag.link.dirty();
+        if(!job.creative && w.bag.link!=null)w.bag.link.dirty();
     }
     private BlockPos entrance(Worker w,BlockPos stand){
         if(layer<origin.getY()+2 || plan.kind==Blueprint.Kind.WALL || plan.kind==Blueprint.Kind.CUSTOM)return stand;

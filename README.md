@@ -1,6 +1,6 @@
 # <img src="src/main/resources/assets/astraplay/icon.png" width="40" height="40" alt="AP"> AstraPlay
 
-Run a survival team, practice PvP or start a Manhunt in a Minecraft world you host. Press **J** to manage your bots while the game keeps running. Press **K → Stop all** to end every group. Choose **Cancel** or press **Esc** to keep playing.
+Build with Creative bots, run a Survival team, practice PvP or start a Manhunt in a Minecraft world you host. Press **J** to manage your bots while the game keeps running. Press **K → Stop all** to end every group. Choose **Cancel** or press **Esc** to keep playing.
 
 **Minecraft Java 1.21.11** · **Fabric** · **macOS and Windows** · **Java 21**
 
@@ -9,7 +9,7 @@ Run a survival team, practice PvP or start a Manhunt in a Minecraft world you ho
 ## Install and play
 
 1. In Modrinth, open a **Fabric 1.21.11** instance. Use Fabric Loader **0.18.4 or later** and [Fabric API for 1.21.11](https://modrinth.com/mod/fabric-api/versions?g=1.21.11).
-2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.1.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
+2. With Minecraft closed, put **AstraPlay-1.21.11-1.6.2.jar** in that instance’s `mods` folder. Keep just one version of AstraPlay installed. The same JAR works on Mac and Windows.
 3. Open a new Survival world, stand on clear ground and press **J → Follow me**. One bot will join you. Pick **J → Add bot** to invite another.
 
 Start with a copy of a world you care about. Survival bots mine blocks, use real items, pour buckets and fight. Stopping them leaves those changes in the world.
@@ -37,7 +37,18 @@ Start with a copy of a world you care about. Survival bots mine blocks, use real
 
 You can choose up to 100 helpers in addition to the leader, or up to 100 hunters including the leader. Start with a few. Large teams can slow down the host. A speedrun is an attempt, and terrain or combat can end it early.
 
-## Larger builds and longer plans in 1.6.1
+## Creative bots
+
+1. Enable commands in your world and start a co-op group, for example with `/astra follow 3 full`.
+2. Open **J → Edit bots → Mode → Creative**. **All bots** changes the selected group and any helpers you add to it later. To change one bot, pick its name first.
+3. Try `/astra goal build me a castle` near a clear, flat 13 × 13 plot. Creative builders can fly to higher rows and place blocks with an empty inventory. They use stone bricks by default or oak planks for a wooden build.
+4. Choose **Survival** in the same tab to go back. Placed blocks stay in the world.
+
+The chat shortcuts are `/astra gamemode creative` and `/astra gamemode survival`. Add a name to change just one bot, as in `/astra gamemode survival Astra_1`. The host needs permission to use Minecraft’s `/gamemode`. Your character, guests and other groups keep their own modes.
+
+New groups start in Survival. **Save and Quit** keeps individual modes and the group setting for future helpers. Manhunt and duels keep their usual rules. Use Survival for gathering and speedruns because Creative mining drops no resources.
+
+## Survival builds and longer plans
 
 Try a castle in a flat area of a private Survival world.
 
@@ -45,13 +56,13 @@ Try a castle in a flat area of a private Survival world.
 2. Open **J → Inventory** and give them 42 ordinary oak logs for a quick start. They can also look for trees.
 3. Type **`/astra goal build me a castle`**. Check progress with `/astra goal status`. Use `/astra goal clear` to stop. Blocks already placed stay in the world.
 
-The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
+The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Survival builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
 
 Try `/astra goal build me a huge stone castle` for a 41 × 41 castle. Leave 43 × 43 flat blocks clear. It takes 472 blocks, so eight stacks of stone bricks cover the full build. To choose your own width, try `/astra goal build a 25x25 castle`.
 
 **Local** understands castles, towers, walls, platforms and simple house shells without an account. Join supported actions with `then`. For example, `/astra goal build a 22x20 stone platform then guard me` uses 440 blocks and puts the leader on guard duty when the team finishes.
 
-**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builders need solid support, enough supplies and a way to reach each placement. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
+**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builds need solid support and a clear site. Survival builders also need supplies and access to each row. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
 
 ## Explore and speedruns
 
@@ -104,7 +115,7 @@ Use JDK 21 and Gradle 9.3.0 at the project root. The first build downloads the r
 gradle --no-daemon remapJar platformCheck gameCheck
 ```
 
-The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks movement, fences, doors, mining above lava, tool selection, armor, full shared inventories, independent pickaxe wear, multi-runner Manhunt, command selectors and shared crafting in an isolated world. Furnace tests cover split batches, handoffs between runners and resuming a saved job. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
+The mod is in `build/libs/`. Platform checks cover executable discovery, bot identities, offline fallback and planner response validation. Fabric GameTest checks Creative flight, material-free building, saved game modes, movement, fences, doors, mining above lava, tool selection, armor, full shared inventories, independent pickaxe wear, multi-runner Manhunt, command selectors and shared crafting in an isolated world. Furnace tests cover split batches, handoffs between runners and resuming a saved job. Set `ASTRAPLAY_TEST_CLI=true` to also check a local Codex CLI with `exec --help`. The checks make no model requests.
 
 ## Credits
 

@@ -1,11 +1,11 @@
-# AstraPlay 1.6.1
+# AstraPlay 1.6.2
 
 Minecraft Java **1.21.11** • Fabric • Java 21 • by AnRRgm & Codex
 
 ## Start here
 
 1. Quit Minecraft before updating. To keep bots created in 1.4.9 or later, use **Save and Quit** with the groups still present.
-2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.6.1.jar**. Only one copy of AstraPlay should be enabled.
+2. In Modrinth, open your Fabric 1.21.11 profile and its **mods** folder. Move older AstraPlay JARs out. Keep Fabric API installed. Add **AstraPlay-1.21.11-1.6.2.jar**. Only one copy of AstraPlay should be enabled.
 3. Start a fresh survival test world. Press **J** and pick **Separate bot → Helpers → 3 → All Auto → Done → Speedrun**. Stand on clear, solid ground so the team has room to spawn. Use **K → Stop all** to stop all groups.
 
 The bots mine, place blocks, use buckets, eat and fight in your actual world. Stop leaves terrain changes in place. Separate survival bots drop their remaining items where they stop. Practice gear goes away. Use a copy of a world you care about.
@@ -172,6 +172,17 @@ Hunters split as evenly as possible. For three runners, choose six hunters to ge
 
 To invite two friends directly, type `/astra manhunt 6 with Alex,Steve` using their exact usernames, separated by commas without spaces. Add `survival` for normal death rules. The optional `bots`, `all` or `full` pack setting comes last. Friends' backpacks always stay private. Minecraft's chat length limits the number of names in one invite. The selector warns you if you need to pick fewer friends.
 
+## Creative bots
+
+1. Enable commands in your world and start a co-op group, for example with `/astra follow 3 full`.
+2. Open **J → Edit bots → Mode → Creative**. **All bots** changes the selected group and any helpers you add to it later. To change one bot, pick its name first.
+3. Try `/astra goal build me a castle` near a clear, flat 13 × 13 plot. Creative builders can fly to higher rows and place blocks with an empty inventory. They use stone bricks by default or oak planks for a wooden build.
+4. Choose **Survival** in the same tab to go back. Placed blocks stay in the world.
+
+The chat shortcuts are `/astra gamemode creative` and `/astra gamemode survival`. Add a name to change just one bot, as in `/astra gamemode survival Astra_1`. The host needs permission to use Minecraft’s `/gamemode`. Your character, guests and other groups keep their own modes.
+
+New groups start in Survival. **Save and Quit** keeps individual modes and the group setting for future helpers. Manhunt and duels keep their usual rules. Use Survival for gathering and speedruns because Creative mining drops no resources.
+
 ## Give a goal
 
 Try a castle in a flat area of a private Survival world.
@@ -180,23 +191,23 @@ Try a castle in a flat area of a private Survival world.
 2. Open **J → Inventory** and give them 42 ordinary oak logs for a quick start. They can also look for trees.
 3. Type **`/astra goal build me a castle`**. Check progress with `/astra goal status`. Use `/astra goal clear` to stop. Blocks already placed stay in the world.
 
-The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
+The default castle takes **165 blocks**. It has four towers, steps, a courtyard and an open gate. Leave a flat, empty 13 × 13 area with six blocks of headroom nearby. Survival builders use real items and must reach each placement. Try a smaller project with `/astra goal build a wooden wall`.
 
 Try `/astra goal build me a huge stone castle` for a 41 × 41 castle. Leave 43 × 43 flat blocks clear. It takes 472 blocks, so eight stacks of stone bricks cover the full build. To choose your own width, try `/astra goal build a 25x25 castle`.
 
 **Local** understands castles, towers, walls, platforms and simple house shells without an account. Join supported actions with `then`. For example, `/astra goal build a 22x20 stone platform then guard me` uses 440 blocks and puts the leader on guard duty when the team finishes.
 
-**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builders need solid support, enough supplies and a way to reach each placement. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
+**GPT-6.3 Astra** handles free-form requests and custom shapes. Choose it before starting the group and use **J → Goal**. Plans can run past six steps and builds can pass 420 blocks. Each site fits within 64 × 64 blocks and 32 layers. Builds need solid support and a clear site. Survival builders also need supplies and access to each row. Your prompt goes through the host’s signed-in Codex CLI and counts toward the group's request budget. Keep private details out of prompts.
 
 ### How the team builds
 
 - In Follow, Speedrun, Explore or Guard, the selected group shares one project. Workers in the same dimension reserve different blocks and can finish each other's placements. Extra hands wait for access when the work area is crowded. Helpers resume their jobs when the build ends. Manhunt and duels keep their game rules.
 - A plot needs level solid ground and a one-block border. The team checks nearby loaded areas and skips obstructed plots. It will not flatten a hill or clear a building for you. Give the workers space and stay nearby.
-- Supply ordinary planks or stone blocks in a shared pack, or give each builder supplies in separate mode. Without a material preference they use available planks or stone, then try to gather logs and craft planks. Say `build a stone tower` to limit them to stone materials. They need exposed rock or a supply of blocks, and wood for tools if they have no pick. Distant resources, obstructed routes and inaccessible high blocks can stop work.
+- For Survival builders, supply ordinary planks or stone blocks in a shared pack, or give each builder supplies in separate mode. Without a material preference they use available planks or stone, then try to gather logs and craft planks. Say `build a stone tower` to limit them to stone materials. They need exposed rock or a supply of blocks, and wood for tools if they have no pick. Distant resources, obstructed routes and inaccessible high blocks can stop work.
 - Use **J → Pause** to hold work in place. Save and Quit preserves the current blueprint. The team checks placed blocks when it resumes. Later steps in an AI plan and pending prompts end on reload. The project stops after two minutes of play without a placement.
 - Use `/astra goal` or **J → Goal** to open chat with the command filled in. Press Tab for examples. In Astra groups, familiar movement, gathering and combat shortcuts still run locally. Free-form text and building requests go to the planner. Use `/astra goal ai` followed by text to explicitly request planning. If the service is unavailable, recognized building requests can still use the local pattern.
 - An AI plan uses one request. Enter up to 240 characters. The planner can combine supported actions and use filled boxes for custom designs. There is no separate cap on action count, box count or block count. The mod validates the entire reply before starting and accepts up to 128 KiB of plan data. Use `/astra goal status` to see how many actions remain.
-- Give tall builds stairs. Each column must have continuous support from the ground up. Allow at least six clear blocks overhead, or the building height plus one if greater. Preset widths run from 5 through 64. Platforms can be rectangular, with either side from 1 through 64. Separate build actions use separate plots.
+- Give tall Survival builds stairs. Each column must have continuous support from the ground up. Allow at least six clear blocks overhead, or the building height plus one if greater. Preset widths run from 5 through 64. Platforms can be rectangular, with either side from 1 through 64. Separate build actions use separate plots.
 - The team checks large plots over multiple game ticks and saves active builds one column at a time. Keep the site loaded. A blocked path or missing material can still interrupt a plan. See **J → Activity → Astra plans** for decisions. Minecraft may keep commands in its history.
 
 ### What you can ask for

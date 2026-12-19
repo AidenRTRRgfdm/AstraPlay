@@ -1116,6 +1116,96 @@ public class SmokeTest {
         catch(RuntimeException|Error e){test.cleanup();throw e;}
     }
 
+    @GameTest(maxTicks=1000,skyAccess=true)
+    public void creativeTeam(GameTestHelper h) {
+        var world=h.getLevel();
+        var camp=h.absolutePos(new BlockPos(4,3,4)).atY(world.getMaxY()-129);
+        var floor=BlockPos.betweenClosed(camp.offset(-9,-1,-6),camp.offset(9,-1,12));
+        for(var p:floor)world.setBlock(p.immutable(),Blocks.STONE.defaultBlockState(),18);
+        var host=huntRunner(world,"CreativeHost",Vec3.atBottomCenterOf(camp));
+        var plan=Blueprint.custom(Blueprint.Material.STONE,java.util.List.of(new int[]{0,0,0,6,7,0}));
+        class CreativeTeam implements Runnable {
+            Session game;
+            BuildProject wall;
+            boolean flew;
+            void cleanup(){
+                if(game!=null)game.close();
+                host.getTextFilter().leave();
+                if(wall!=null)for(var pos:plan.blocks)
+                    world.setBlock(wall.origin.offset(pos),Blocks.AIR.defaultBlockState(),18);
+                for(var p:floor)world.setBlock(p.immutable(),Blocks.AIR.defaultBlockState(),18);
+            }
+            void checkHost(){
+                if(host.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL ||
+                        host.getAbilities().mayfly || !host.getInventory().isEmpty())
+                    h.fail("Changing bot modes changed the host");
+            }
+            void checkPack(){
+                for(var actor:game.actors()){
+                    var inv=actor.getInventory();
+                    if(!inv.getItem(0).is(Items.EMERALD) || inv.getItem(0).getCount()!=5)
+                        h.fail("Creative placement changed an occupied hotbar slot");
+                    for(int i=1;i<inv.getContainerSize();i++)if(!inv.getItem(i).isEmpty())
+                        h.fail("Creative placement left items in shared inventory");
+                }
+            }
+            void start(){
+                game=Session.start(101,host,Session.Mode.FOLLOW,false,false,null);
+                if(!game.team.add(Crew.Job.AUTO) || game.actors().stream().anyMatch(ServerPlayer::isCreative))
+                    h.fail("Bots should start in Survival");
+                game.keepOnClose();
+                game.supplies.set(SupplyLink.Mode.FULL);
+                game.first.bag.inv.setItem(0,new ItemStack(Items.EMERALD,5));
+                String name=game.team.avatars().getFirst().getPlainTextName();
+                if(game.setCreative(true,host.getPlainTextName()) || !game.setCreative(true,null) ||
+                        !game.a.isCreative() || !game.named(name).isCreative() ||
+                        !game.setCreative(false,name) || !game.a.isCreative() || game.named(name).isCreative())
+                    h.fail("Wrong bot targets for individual or group mode");
+                checkHost();
+                var data=game.saveSession().copy();
+                game.close();
+                game=Session.loadSession(host,data);
+                for(var actor:game.actors())((Avatar)actor).join();
+                if(!game.a.isCreative() || game.named(name).isCreative() || !game.team.add(Crew.Job.AUTO) ||
+                        game.view().bots().stream().filter(AstraPlay.BotTarget::creative).count()!=2)
+                    h.fail("Reload lost the individual mode or default for later helpers");
+                game.keepOnClose();
+                if(!game.setCreative(true,name) || game.supplies.mode()!=SupplyLink.Mode.FULL)
+                    h.fail("Could not reunite Creative builders with shared inventory");
+                for(var actor:game.actors())if(!actor.isCreative() || !actor.getAbilities().instabuild ||
+                        !actor.getAbilities().invulnerable || !actor.getAbilities().mayfly)
+                    h.fail("Missing Creative abilities");
+                checkPack();
+                wall=game.project=BuildProject.find(game,plan);
+                if(wall==null)h.fail("Missing Creative wall site");
+            }
+            @Override public void run(){
+                if(game.a.isRemoved())return;
+                try {
+                    if(!game.tick() || h.getTick()>=990)h.fail("Creative wall stalled "+wall.debug());
+                    checkPack();
+                    for(var actor:game.actors())if(actor.getAbilities().flying && actor.getY()>=camp.getY()+4)flew=true;
+                    if(game.project!=null)return;
+                    if(!wall.done() || wall.builders()<2 || !flew)h.fail("Missing teamwork or flight "+wall.debug());
+                    for(var pos:plan.blocks)if(!world.getBlockState(wall.origin.offset(pos)).is(Blocks.STONE_BRICKS))
+                        h.fail("Missing Creative stone brick at "+pos);
+                    if(!game.setCreative(false,null))h.fail("Could not restore Survival");
+                    for(var actor:game.actors())if(actor.isCreative() || actor.getAbilities().flying ||
+                            actor.getAbilities().mayfly || actor.getAbilities().instabuild || actor.getAbilities().invulnerable)
+                        h.fail("Creative abilities persisted in Survival");
+                    checkHost();
+                    checkPack();
+                    System.out.println("CREATIVE PASS mixed modes, reload, later helper, "+wall.builders()+
+                            " builders, flight and 56 bricks with no materials in "+h.getTick()+" ticks, back to Survival");
+                }catch(RuntimeException|Error e){cleanup();throw e;}
+                cleanup();h.succeed();
+            }
+        }
+        var test=new CreativeTeam();
+        try {test.start();h.onEachTick(test);}
+        catch(RuntimeException|Error e){test.cleanup();throw e;}
+    }
+
     @GameTest(maxTicks=260,skyAccess=true)
     public void promptGoals(GameTestHelper h){
         var world=h.getLevel();

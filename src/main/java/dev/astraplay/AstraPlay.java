@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
 public final class AstraPlay implements ModInitializer {
     static final int BOT_LIMIT=100;
     static final Logger LOG=LoggerFactory.getLogger("AstraPlay");
-    public record BotTarget(String name,UUID id,int number,int armor,String gear,boolean runner,String job) {}
+    public record BotTarget(String name,UUID id,int number,int armor,String gear,boolean runner,String job,boolean creative) {}
     public record View(boolean active,String mode,String activity,String stats,String control,UUID player,
                        boolean paused,boolean canWatch,boolean ai,boolean hud,String where,String stage,boolean self,boolean canTeam,List<String> helpers,int delivered,int pending,String sharingMode,int sharedItems,List<BotTarget> bots,int creatorFirst) {}
     private record Intent(MinecraftServer server,String line,long created) {}
@@ -164,6 +164,17 @@ public final class AstraPlay implements ModInitializer {
             modes(root,false);modes(ai,true);
             teamCommands(root);
             BotEdits.register(root);
+            var gameMode=Commands.literal("gamemode").requires(AstraPlay::host);
+            for(String choice:List.of("survival","creative")) {
+                boolean creative=choice.equals("creative");
+                gameMode.then(Commands.literal(choice)
+                    .executes(c->botMode(c,creative,null))
+                    .then(Commands.argument("bot",StringArgumentType.word())
+                        .suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(
+                            view().bots().stream().map(BotTarget::name),b))
+                        .executes(c->botMode(c,creative,StringArgumentType.getString(c,"bot")))));
+            }
+            root.then(gameMode);
             root.then(Commands.literal("log").requires(AstraPlay::host).executes(c->{
                 var list=history();
                 if(list.isEmpty())c.getSource().sendSystemMessage(prefix().append("No activity in this world yet."));
@@ -466,6 +477,15 @@ public final class AstraPlay implements ModInitializer {
         sharing=enable;
         if(!enable){cancel("Shared play disabled.");finish("Shared play disabled",false);}
         src.sendSystemMessage(prefix().append(enable?"Enabled for this hosted world • /astra share off":"Sharing off"));
+        return 1;
+    }
+    private static int botMode(CommandContext<CommandSourceStack> c,boolean creative,String name) {
+        if(!fromHost(c))return 0;
+        var source=c.getSource();
+        if(current==null || current.owner!=source.getPlayer())return error(source,"Select a bot group with J first.");
+        if(!BotEdits.allowed(source,"gamemode"))return error(source,"Enable commands in this world to change bot game modes.");
+        if(!current.setCreative(creative,name))return 0;
+        refresh();
         return 1;
     }
     static int control(CommandSourceStack source,Consumer<Session> action) {

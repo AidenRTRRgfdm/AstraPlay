@@ -224,8 +224,10 @@ final class Pilot implements AutoCloseable {
             j.addProperty("self",!(a instanceof Avatar));
             j.addProperty("stone_blocks",b.count(ItemTags.STONE_TOOL_MATERIALS));
         }
-        j.addProperty("helpers",AstraPlay.runningView().helpers().size());
-        j.addProperty("items_delivered",AstraPlay.runningView().delivered());
+        var group=AstraPlay.runningView();
+        j.addProperty("creative_builders",group.bots().stream().filter(AstraPlay.BotTarget::creative).count());
+        j.addProperty("helpers",group.helpers().size());
+        j.addProperty("items_delivered",group.delivered());
         j.addProperty("dimension",a.level().dimension()==Level.NETHER?"nether":a.level().dimension()==Level.END?"end":"overworld");
         j.addProperty("hp",Math.round(a.getHealth())); j.addProperty("food",a.getFoodData().getFoodLevel());
         j.addProperty("time_ticks",a.tickCount);

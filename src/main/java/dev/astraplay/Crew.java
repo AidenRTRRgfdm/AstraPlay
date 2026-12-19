@@ -339,7 +339,9 @@ final class Crew implements AutoCloseable {
         bot.helper=true;
         Member m=new Member(slot,bot,job);
         try {
-            session.supplies.joined(bot,m.w.gear);bot.join();bot.look(player.getEyePosition());
+            session.supplies.joined(bot,m.w.gear);bot.join();
+            if(session.creativeHelpers)bot.creative(true);
+            bot.look(player.getEyePosition());
             members.add(m);planAt=0;
         } catch(RuntimeException error) {bot.retire();throw error;}
         return m;

@@ -1,5 +1,11 @@
 # AstraPlay releases
 
+## 1.6.2 · Minecraft Java 1.21.11
+
+- Switch a co-op group or a single bot between Creative and Survival from **J → Edit bots → Mode**. The host needs permission to use `/gamemode`. Human players keep their game modes.
+- Creative builders can fly and build from an empty pack. They place stone bricks or oak planks without spending shared supplies. Survival builders still gather and use real items.
+- Helpers inherit the last group choice. Save and Quit preserves that choice and each bot’s current game mode.
+
 ## 1.6.1 · Minecraft Java 1.21.11
 
 - Run plans longer than six actions and build past 420 blocks. Try `/astra goal build me a huge stone castle` or `/astra goal build a 22x20 stone platform then guard me`.

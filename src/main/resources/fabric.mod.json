@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "astraplay",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "name": "AstraPlay",
   "icon": "assets/astraplay/icon.png",
   "contact": {
@@ -9,7 +9,7 @@
     "sources": "https://github.com/AidenRTRRgfdm/AstraPlay",
     "issues": "https://github.com/AidenRTRRgfdm/AstraPlay/issues"
   },
-  "description": "Control your own character or lead a team of survival players in local worlds, with optional GPT-6.3 Astra strategy.",
+  "description": "Control your own character or lead Survival and Creative bots in local worlds, with optional GPT-6.3 Astra strategy.",
   "authors": [
     "AnRRgm & Codex"
   ],
