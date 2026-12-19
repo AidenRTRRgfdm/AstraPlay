@@ -119,7 +119,7 @@ public final class AstraClient implements ClientModInitializer {
         private boolean confirming;
         private Panel returnTo;
         private String draft;
-        private boolean offer;
+        private boolean offer,unknownLocal;
         private EditBox input;
         private java.util.UUID recipient;
         Panel(String text,boolean offer){
@@ -128,27 +128,36 @@ public final class AstraClient implements ClientModInitializer {
             this.offer=offer;
             recipient=AstraPlay.view().player();
         }
-        private void submitGoal(boolean useAstra){
+        private void submitGoal(String route){
             if(draft.isBlank() || !recipient.equals(AstraPlay.view().player()))return;
             String line=draft.strip();
-            if(line.regionMatches(true,0,"ai ",0,3))line=line.substring(3).strip();
-            if(!line.isEmpty())send("goal "+(useAstra?"ai ":"")+line);
+            if(route.equals("local ")){
+                if(!GoalPlan.supportsLocal(line)){
+                    unknownLocal=true;
+                    setFocused(input);
+                    return;
+                }
+            }else if(!route.isEmpty()){
+                if(line.regionMatches(true,0,"ai ",0,3))line=line.substring(3).strip();
+                if(line.regionMatches(true,0,"web ",0,4))line=line.substring(4).strip();
+            }
+            if(!line.isEmpty())send("goal "+route+line);
         }
         private void goalInput(){
             input=addRenderableWidget(new EditBox(font,x+13,y+60,W-26,23,Component.literal("Goal")));
             input.setMaxLength(240);
             input.setValue(draft);
             setInitialFocus(input);
-            add(12,150,62,21,"Cancel","",null,MUTED,this::onClose);
-            var local=add(80,150,94,21,view.ai()?"Run goal":"Run locally","",null,CYAN,()->submitGoal(false));
-            var ask=add(180,150,108,21,"Send to Astra","",null,LILAC,()->submitGoal(true));
+            add(12,150,45,21,"Cancel","",null,MUTED,this::onClose);
+            var local=add(60,150,70,21,"Run locally","",null,CYAN,()->submitGoal("local "));
+            var ask=add(133,150,84,21,"Send to Astra","",null,LILAC,()->submitGoal("ai "));
+            var web=add(220,150,68,21,"Web build","",null,CYAN,()->submitGoal("web "));
             input.setResponder(text->{
                 draft=text;
-                local.active=!text.isBlank() && (!offer || view.ai());
-                ask.active=!text.isBlank();
+                unknownLocal=false;
+                local.active=web.active=ask.active=!text.isBlank();
             });
-            local.active=!draft.isBlank() && !offer;
-            ask.active=!draft.isBlank();
+            local.active=web.active=ask.active=!draft.isBlank();
         }
         Panel() { super(Component.literal("AstraPlay")); }
         Panel(Panel previous) {
@@ -665,7 +674,7 @@ public final class AstraClient implements ClientModInitializer {
         @Override public boolean keyPressed(KeyEvent e) {
             if(draft!=null){
                 if(input.isFocused() && (e.key()==GLFW.GLFW_KEY_ENTER || e.key()==GLFW.GLFW_KEY_KP_ENTER)){
-                    submitGoal(offer);
+                    submitGoal(view.ai() && !offer?"":"local ");
                     return true;
                 }
                 return super.keyPressed(e);
@@ -773,13 +782,14 @@ public final class AstraClient implements ClientModInitializer {
             g.drawString(font,Component.literal("ASTRAPLAY").withStyle(net.minecraft.ChatFormatting.BOLD),x+35,y+11,WHITE,false);
             if(draft!=null){
                 line(g,"Team goal",232,11,CYAN,62);
-                line(g,offer?"Custom goal • use Astra for this request":"What should your group do?",13,41,WHITE,274);
+                line(g,offer?"Custom goal • choose how to send it":"What should your group do?",13,41,WHITE,274);
                 String counter=draft.length()+"/240";
                 line(g,counter,287-font.width(counter),41,MUTED,46);
-                line(g,offer?"Your team stays in Local after this goal.":
-                        view.ai()?"Free-form goals use your signed-in Codex CLI.":"Local runs built-in patterns and actions.",13,94,CYAN,274);
-                line(g,"Astra receives your text and game summary.",13,109,WHITE,274);
-                line(g,"Uses your Codex plan. Omit private details.",13,123,MUTED,274);
+                if(unknownLocal)line(g,"Unknown Local goal. Edit it or choose Astra.",13,94,CORAL,274);
+                else line(g,offer?"Choose Web build for unfamiliar subjects.":
+                        view.ai()?"Enter uses Astra. Run locally stays offline.":"Local runs built-in patterns and actions.",13,94,CYAN,274);
+                line(g,"Astra gets your goal and a game summary.",13,109,WHITE,274);
+                line(g,"Web build searches your text. Keep it public.",13,123,MUTED,274);
                 super.render(g,mx,my,dt);
                 return;
             }
@@ -931,7 +941,7 @@ public final class AstraClient implements ClientModInitializer {
                 line(g,"Choose a friend in your world to invite.",13,35,WHITE,275);
                 line(g,"They have 30 seconds to accept. Real HP and gear.",13,47,MUTED,275);
             } else if(!view.active()) {
-                line(g,ai?"Codex • 12 calls max per team, 1 per duel":CreatorSkins.selected>=0?"First bot • "+CreatorSkins.name(CreatorSkins.selected,0)+"_Bot":"Offline • No model requests",13,80,ai?LILAC:MUTED,275);
+                line(g,ai?"Auto strategy • 12 per team, 1 per duel":CreatorSkins.selected>=0?"First bot • "+CreatorSkins.name(CreatorSkins.selected,0)+"_Bot":"Offline • No model requests",13,80,ai?LILAC:MUTED,275);
                 String stopKey=stop.getTranslatedKeyMessage().getString();
                 String reminder=self?"Your items and HP • WASD to take back control":"Runs change terrain. Duels use real HP and gear.";
                 if(count>0)reminder=self?"Your items and HP • helpers skip duels":"Helpers skip duels • runs change your world.";
