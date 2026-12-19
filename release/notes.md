@@ -1,18 +1,19 @@
 **Minecraft Java 1.21.11 · Fabric Loader 0.18.4+ · Fabric API · Java 21**
 
-Use **Save and Quit** before updating. Close Minecraft, remove the old AstraPlay JAR from your profile’s mods folder and add **AstraPlay-1.21.11-1.6.2.jar**.
+Use **Save and Quit** before updating. Close Minecraft and replace the old AstraPlay JAR in your profile’s mods folder with **AstraPlay-1.21.11-1.6.3.jar** on macOS or Windows.
 
-### Creative bots in 1.6.2
+### Build together in Creative
 
-1. Enable commands in your world and start a co-op group, for example with `/astra follow 3 full`.
-2. Open **J → Edit bots → Mode → Creative**. **All bots** changes the selected group and any helpers you add to it later. To change one bot, pick its name first.
-3. Try `/astra goal build me a castle` near a clear, flat 13 × 13 plot. Creative builders can fly to higher rows and place blocks with an empty inventory. They use stone bricks by default or oak planks for a wooden build.
-4. Choose **Survival** in the same tab to go back. Placed blocks stay in the world.
+1. Enable commands in a world you host and start a Local team with `/astra follow 3 full`.
+2. Run `/astra gamemode creative`. You need permission to use `/gamemode`.
+3. Open **J → Goal** or `/astra goal`. The panel starts blank without autofill. Type `build me a duck` and choose **Run locally**. Leave a flat, clear 13 × 15 area nearby.
 
-The chat shortcuts are `/astra gamemode creative` and `/astra gamemode survival`. Add a name to change just one bot, as in `/astra gamemode survival Astra_1`. The host needs permission to use Minecraft’s `/gamemode`. Your character, guests and other groups keep their own modes.
+The duck has a single pair of eyes on the front. Try `build me a house` for a lit cottage or `build me a castle` for four roofed towers and an open courtyard. These designs work offline. Spare helpers move outside the plot so builders can finish the last blocks.
 
-New groups start in Survival. **Save and Quit** keeps individual modes and the group setting for future helpers. Manhunt and duels keep their usual rules. Use Survival for gathering and speedruns because Creative mining drops no resources.
+### Ask for a custom design
 
-**Local** runs without a Codex account. Optional **GPT-6.3 Astra** uses the host's own sign-in. See **J → Activity → Astra plans** for its decisions.
+Choose **Send to Astra** or try `/astra goal ai build a red and white lighthouse with a blue roof`. A Local team stays Local after that request. The host needs a signed-in Codex CLI with GPT-6.3 Astra access. Requests share the prompt and a gameplay summary and count toward the host’s usage. See **J → Activity → Astra plans** for decisions.
 
-[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.2/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.2/CHANGELOG.md)
+Use up to 240 characters. Creative designs can use 25 block types, including all 16 concrete colors, with room for windows, overhangs and hollow interiors. Builds fit within 64 × 64 × 32 blocks. Colored designs need a Creative builder. Switch back to Survival with `/astra gamemode survival` for gathering and builds that use real materials.
+
+[Full guide](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.3/GUIDE.md) · [Changelog](https://github.com/AidenRTRRgfdm/AstraPlay/blob/v1.6.3/CHANGELOG.md)
