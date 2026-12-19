@@ -6,8 +6,10 @@ import java.util.regex.Pattern;
 
 /** One local instruction. Match the entire request so a negation, second task
  * or unknown qualifier never silently turns into a different action. */
-record GoalPrompt(Kind kind,int amount,int heading,int x,int y,int z) {
-    enum Kind { PROGRESS, SCOUT, WOOD, FOOD, DEFEND, IRON, STONE, DIAMONDS, GO, FOLLOW,
+record GoalPrompt(Kind kind,int amount,int heading,int x,int y,int z,List<Formation.Offset> offsets) {
+    GoalPrompt(Kind kind,int amount,int heading,int x,int y,int z){this(kind,amount,heading,x,y,z,List.of());}
+    GoalPrompt {offsets=List.copyOf(offsets);}
+    enum Kind { PROGRESS, SCOUT, WOOD, FOOD, DEFEND, IRON, STONE, DIAMONDS, GO, FOLLOW, FORMATION,
         BALANCED, RUSH, COUNTER, FLANK, RETREAT, CLEAR, STATUS }
 
     private static final Pattern GO=Pattern.compile(

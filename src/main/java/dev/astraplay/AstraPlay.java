@@ -460,7 +460,7 @@ public final class AstraPlay implements ModInitializer {
                 source.sendSystemMessage(row);
             }
             source.sendSystemMessage(Component.literal("Me uses your character. Real terrain, inventory and health.").withStyle(ChatFormatting.YELLOW));
-            source.sendSystemMessage(Component.literal("Astra uses Codex • up to 12 calls per session, 1 per duel.").withStyle(ChatFormatting.GRAY));
+            source.sendSystemMessage(Component.literal("Astra uses Codex • Auto strategy gets 12 calls per team or 1 per duel. Your goals are separate.").withStyle(ChatFormatting.GRAY));
             source.sendSystemMessage(Component.literal("J → Manhunt for 1–"+Manhunt.LIMIT+" hunters. Use /astra run 2 for a runner and two helpers.").withStyle(ChatFormatting.GRAY));
             if(sharing)source.sendSystemMessage(Component.literal("Team hunt • /astra manhunt 4 with <name> • Duel • /astra me spar <name>").withStyle(ChatFormatting.GRAY));
         } else {

@@ -85,13 +85,16 @@ final class Pilot implements AutoCloseable {
     private record Answer(Decision plan,GoalPlan goals,String error) {
         static Answer failure(String reason){return new Answer(null,null,reason);}
     }
-    private final int limit;
-    private int calls,successes,appliedTick,priorStage=-1,priorMined=-1;
+    // The saved counter bounds autonomous strategy only. A host who explicitly
+    // submits a goal can always make that request, including on an old 12/12 save.
+    private final int strategyLimit;
+    private int autoCalls,successes,appliedTick,priorStage=-1,priorMined=-1;
     private long nextTime=Long.MIN_VALUE;
     private CompletableFuture<Answer> pending;
     private volatile Process child;
     private volatile boolean closed,abandoned;
     private String queuedGoal;
+    private boolean queuedWeb;
     private boolean sentGoal;
     private GoalPlan ready;
     private String goalFailure="";
@@ -99,17 +102,18 @@ final class Pilot implements AutoCloseable {
     private Decision active;
     private final boolean duel;
 
-    Pilot(boolean duel) {this.duel=duel;limit=duel?DUEL_LIMIT:RUN_LIMIT;}
-    int callsUsed(){return calls;}
-    void restoreCalls(int used){calls=Math.clamp(used,0,limit);}
+    Pilot(boolean duel) {this.duel=duel;strategyLimit=duel?DUEL_LIMIT:RUN_LIMIT;}
+    int callsUsed(){return autoCalls;}
+    void restoreCalls(int used){autoCalls=Math.clamp(used,0,strategyLimit);}
     /** Called on the server thread. Only the newest order can affect the next decision. */
-    String requestGoal(String prompt) {
+    String requestGoal(String prompt) {return requestGoal(prompt,false);}
+    String requestGoal(String prompt,boolean web) {
         if(closed)return "Astra session ended";
         if(prompt==null || prompt.isBlank() || prompt.length()>240 || prompt.codePoints().anyMatch(Character::isISOControl))
             return "Enter a goal of 1–240 characters on one line";
-        if(calls>=limit)return "Astra limit reached for this session";
         clearGoal();
         queuedGoal=prompt.strip();
+        queuedWeb=web;
         problem="";
         return null;
     }
@@ -119,7 +123,7 @@ final class Pilot implements AutoCloseable {
     String goalError(){var result=goalFailure;goalFailure="";return result;}
 
     void clearGoal() {
-        queuedGoal=null;
+        queuedGoal=null;queuedWeb=false;
         ready=null;
         goalFailure="";
         active=null;
@@ -139,9 +143,10 @@ final class Pilot implements AutoCloseable {
     String status() {
         if(!problem.isEmpty()) return "Local • "+problem;
         if(queuedGoal!=null) return "Astra goal queued";
-        if(pending!=null && !abandoned) return "Astra thinking • "+calls+"/"+limit;
-        if(active!=null) return "Astra "+calls+"/"+limit+" • "+active.summary(duel);
-        if(calls>=limit)return "Astra limit reached";
+        if(pending!=null && !abandoned)return sentGoal?"Astra planning your goal":
+                "Astra thinking • Auto "+autoCalls+"/"+strategyLimit;
+        if(autoCalls>=strategyLimit)return "Auto strategy done • Goals available";
+        if(active!=null)return "Astra "+autoCalls+"/"+strategyLimit+" auto • "+active.summary(duel);
         return "Astra ready";
     }
 
@@ -165,7 +170,7 @@ final class Pilot implements AutoCloseable {
                 } else {
                     successes++;
                     ready=answer.goals();
-                    AstraPlay.plan("GPT "+calls+" • "+(ready.steps.isEmpty()?"Unsupported goal":
+                    AstraPlay.plan("Your goal • "+(ready.steps.isEmpty()?"Unsupported goal":
                         ready.steps.size()+" planned step"+(ready.steps.size()==1?"":"s")));
                 }
                 return;
@@ -188,8 +193,8 @@ final class Pilot implements AutoCloseable {
                 };
                 String style=active.stance().name().toLowerCase(Locale.ROOT);
                 String low=active.low().name().toLowerCase(Locale.ROOT);
-                AstraPlay.plan("GPT "+calls+" • "+goal+" / "+style+" • low HP "+low);
-                AstraPlay.LOG.info("Astra decision {}/{}: {}",calls,limit,active.summary(duel));
+                AstraPlay.plan("Strategy "+autoCalls+" • "+goal+" / "+style+" • low HP "+low);
+                AstraPlay.LOG.info("Astra decision {}/{}: {}",autoCalls,strategyLimit,active.summary(duel));
             }
         }
         if(active!=null) {
@@ -197,20 +202,25 @@ final class Pilot implements AutoCloseable {
             if(stance==Combat.Stance.RETREAT && (w.bot.tickCount-appliedTick)%180>46) stance=Combat.Stance.COUNTER;
             w.combat.stance=stance;
         }
-        if(!problem.isEmpty() || calls>=limit || pending!=null || (queuedGoal==null && now<nextTime))return;
-        String state=snapshot(mode,w,runner,opponent);
+        if(pending!=null)return;
+        if(queuedGoal==null && (!problem.isEmpty() || autoCalls>=strategyLimit || now<nextTime))return;
         String request=queuedGoal;
         boolean requested=request!=null;
+        boolean web=requested && queuedWeb;
+        String state=web?referenceRequest(request):snapshot(mode,w,runner,opponent);
         sentGoal=requested;
-        queuedGoal=null;
+        queuedGoal=null;queuedWeb=false;
         priorStage=runner==null?0:runner.best;priorMined=w.hands.mined;
-        calls++;
-        String stage=runner==null?mode.toLowerCase(Locale.ROOT):runner.milestone;
-        AstraPlay.plan("Sent "+calls+" • "+stage+" • "+Math.round(w.bot.getHealth())+" HP / "+w.bot.getFoodData().getFoodLevel()+" food");
+        if(requested)AstraPlay.plan(web?"Sent web build request":"Sent your goal");
+        else{
+            autoCalls++;
+            String stage=runner==null?mode.toLowerCase(Locale.ROOT):runner.milestone;
+            AstraPlay.plan("Auto "+autoCalls+" • "+stage+" • "+Math.round(w.bot.getHealth())+" HP / "+w.bot.getFoodData().getFoodLevel()+" food");
+        }
         pending=new CompletableFuture<>();
         var dest=pending;
         Thread.ofPlatform().name("AstraPlay-strategy").daemon().start(()->{
-            try { dest.complete(invoke(state,request)); }
+            try { dest.complete(invoke(state,request,web)); }
             catch(Exception ex) { dest.complete(Answer.failure("planner unavailable")); }
         });
     }
@@ -257,10 +267,19 @@ final class Pilot implements AutoCloseable {
         return j.toString();
     }
 
-    static List<String> command(Path cli, Path schema, Path response) {
+    static String referenceRequest(String request){
+        var j=new JsonObject();
+        j.addProperty("host_goal",request);
+        return j.toString();
+    }
+
+    static List<String> command(Path cli,Path schema,Path response){
+        return command(cli,schema,response,false);
+    }
+    static List<String> command(Path cli, Path schema, Path response,boolean web) {
         var args=new ArrayList<>(List.of(cli.toString(),"-a","never","exec","--ignore-user-config",
                 "--ephemeral","--skip-git-repo-check","--sandbox","read-only","--model",MODEL,
-                "-c","model_reasoning_effort=\"low\"","-c","web_search=\"disabled\"",
+                "-c","model_reasoning_effort=\"low\"","-c",web?"web_search=\"live\"":"web_search=\"disabled\"",
                 "--output-schema",schema.toString(),"--output-last-message",response.toString(),"--color","never"));
         for(String feature:List.of("apps","plugins","computer_use","browser_use","hooks","memories",
                 "multi_agent","shell_tool","unified_exec","chronicle")) {
@@ -270,7 +289,7 @@ final class Pilot implements AutoCloseable {
         return List.copyOf(args);
     }
 
-    private Answer invoke(String state,String request) throws IOException,InterruptedException {
+    private Answer invoke(String state,String request,boolean web) throws IOException,InterruptedException {
         boolean requested=request!=null;
         Path cli=CodexInstallation.executable();
         if(cli==null)return Answer.failure("install Codex CLI");
@@ -278,7 +297,7 @@ final class Pilot implements AutoCloseable {
         Path schema=dir.resolve("moves.json"), reply=dir.resolve("choice.json"), errors=dir.resolve("cli.log");
         try {
             Files.writeString(schema,requested?GoalPlan.SCHEMA:SCHEMA,StandardCharsets.UTF_8);
-            var pb=new ProcessBuilder(command(cli,schema,reply)).directory(dir.toFile());
+            var pb=new ProcessBuilder(command(cli,schema,reply,web)).directory(dir.toFile());
             // CLI diagnostics can echo stdin. Never write a host goal to a log.
             pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
             pb.redirectError(requested?ProcessBuilder.Redirect.DISCARD:ProcessBuilder.Redirect.to(errors.toFile()));
@@ -287,13 +306,14 @@ final class Pilot implements AutoCloseable {
             if(closed || abandoned)return Answer.failure("cancelled");
             Process proc=pb.start();child=proc;
             if(closed || abandoned) {proc.destroyForcibly();return Answer.failure("cancelled");}
-            String instructions=requested?GoalPlan.INSTRUCTION:INSTRUCTION;
+            String instructions=web?GoalPlan.WEB_INSTRUCTION:requested?GoalPlan.INSTRUCTION:INSTRUCTION;
             try(var stream=proc.getOutputStream()) {stream.write((instructions+state+"\n").getBytes(StandardCharsets.UTF_8));}
             if(!proc.waitFor(requested?90:35,TimeUnit.SECONDS))return Answer.failure("Astra timed out");
             if(proc.exitValue()!=0 || !Files.isRegularFile(reply))return Answer.failure(requested?"Codex error":diagnose(errors));
             if(Files.size(reply)>(requested?GoalPlan.MAX_BYTES:2048))return Answer.failure("invalid reply");
             try {
                 String result=Files.readString(reply);
+                if(web)return new Answer(null,GoalPlan.webPlan(result,request),"");
                 return requested?new Answer(null,GoalPlan.parse(result,request),""):new Answer(Decision.parse(result),null,"");
             } catch(RuntimeException bad) {return Answer.failure("invalid reply");}
         } finally {
@@ -308,7 +328,7 @@ final class Pilot implements AutoCloseable {
         try {
             if(Files.size(log)>131072)return "Codex error";
             String error=Files.readString(log).toLowerCase(Locale.ROOT);
-            if(error.contains("usage limit") || error.contains("rate limit") || error.contains("quota"))return "usage limit";
+            if(error.contains("usage limit") || error.contains("rate limit") || error.contains("quota"))return "Codex reported a usage or rate limit";
             if(error.contains("log in") || error.contains("not logged") || error.contains("login required"))return "sign in to Codex";
             if(error.contains("unauthorized") || error.contains("401"))return "Codex reauthentication needed";
             if(error.contains("forbidden") || error.contains("403"))return "access denied";

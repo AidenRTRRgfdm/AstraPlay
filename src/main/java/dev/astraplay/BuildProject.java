@@ -16,6 +16,14 @@ import net.minecraft.world.phys.Vec3;
 final class BuildProject {
     BlockPos origin,center;
     final Blueprint plan;
+    // An ongoing Survival job may already contain real resources. Apply trim
+    // to the remaining Creative placements without moving or replacing them.
+    private Blueprint accents;
+    boolean started(){return placed>0 || !people.isEmpty();}
+    void colorRemaining(){
+        var colors=CreativePalette.decorate(plan,null);
+        if(colors!=plan)accents=colors;
+    }
     private final ServerLevel world;
     private final int radius;
     // One bit per requested block. Only the current level needs world positions,
@@ -168,7 +176,8 @@ final class BuildProject {
                 absent=state.isAir() || state.is(Blocks.SHORT_GRASS) || state.is(Blocks.FERN);
                 if(!absent && (plan.painted()?
                         state.getBlock().asItem()!=BuildSupply.paint(plan.paint(plan.blocks.get(cursor))):
-                        !BuildSupply.suitable(state.getBlock().asItem(),plan.material))){
+                        !BuildSupply.suitable(state.getBlock().asItem(),plan.material) &&
+                        (accents==null || state.getBlock().asItem()!=BuildSupply.paint(accents.paint(plan.blocks.get(cursor)))))){
                     failure="Build blocked at "+pos.toShortString()+" • nothing was removed";
                     return;
                 }
@@ -190,21 +199,33 @@ final class BuildProject {
     }
     CompoundTag save() {
         var d=new CompoundTag();
-        d.putString("kind",plan.kind.name());d.putString("material",plan.material.name());
+        if(accents!=null)d.putBoolean("creativeTrim",true);
+        saveDesign(d,plan);
         d.putString("world",world.dimension().identifier().toString());
         TaskState.put(d,"origin",origin);
         if(search!=null)d.putBoolean("survey",true);
+        return d;
+    }
+    static void saveDesign(CompoundTag d,Blueprint plan){
+        d.putString("kind",plan.kind.name());d.putString("material",plan.material.name());
         d.putInt("width",plan.width);
         if(plan.painted()){
             d.putInt("depth",plan.depth);
             d.putByteArray("voxels",plan.voxels());
         } else d.putByteArray("heights",plan.columns());
-        return d;
     }
     static BuildProject load(Session s,CompoundTag d) {
         if(s.team==null || !s.a.level().dimension().identifier().toString().equals(d.getStringOr("world","")))return null;
         BlockPos p=TaskState.pos(d,"origin",s.a,192);
         if(p==null)return null;
+        var b=loadDesign(d);
+        if(b==null)return null;
+        var project=new BuildProject(s.a.level(),b,p);
+        if(d.getBooleanOr("survey",false))project.search=new SiteSearch(p,b);
+        if(d.getBooleanOr("creativeTrim",false))project.colorRemaining();
+        return project;
+    }
+    static Blueprint loadDesign(CompoundTag d){
         var kind=Blueprint.Kind.valueOf(d.getStringOr("kind",""));
         var material=Blueprint.Material.valueOf(d.getStringOr("material",""));
         Blueprint b;
@@ -225,9 +246,7 @@ final class BuildProject {
             if(blocks.length>Blueprint.MAX_BLOCKS)return null;
             b=Blueprint.restore(kind,material,Arrays.stream(blocks).mapToObj(BlockPos::of).toList());
         }
-        var project=new BuildProject(s.a.level(),b,p);
-        if(d.getBooleanOr("survey",false))project.search=new SiteSearch(p,b);
-        return project;
+        return b;
     }
     String tick(Session s) {
         if(!sameWorld(s.first))return "Build stopped • dimension changed";
@@ -351,6 +370,7 @@ final class BuildProject {
         var hit=aim(w,p,bot.getEyePosition());
         if(creative){
             if(plan.painted())item=BuildSupply.paint(plan.paint(p.subtract(origin)));
+            else if(accents!=null)item=BuildSupply.paint(accents.paint(p.subtract(origin)));
             else if(hit==null)return false;
             return BuildSupply.useCreative(w,item,p,hit);
         }
