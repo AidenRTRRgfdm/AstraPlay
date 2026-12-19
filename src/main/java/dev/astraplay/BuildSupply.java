@@ -3,6 +3,7 @@ package dev.astraplay;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
@@ -12,12 +13,28 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.HitResult;
 import static dev.astraplay.Blueprint.Material;
 
 /** Materials for one active job. Survival uses the actual inventory,
  * including when a teammate spends the last block in a shared slot. */
 final class BuildSupply {
     private BuildSupply() {}
+
+    // Palette IDs are part of the saved format. A plan can only select
+    // ordinary building blocks, never arbitrary registry names or NBT.
+    private static final Item[] PALETTE={
+        Items.WHITE_CONCRETE,Items.ORANGE_CONCRETE,Items.MAGENTA_CONCRETE,Items.LIGHT_BLUE_CONCRETE,
+        Items.YELLOW_CONCRETE,Items.LIME_CONCRETE,Items.PINK_CONCRETE,Items.GRAY_CONCRETE,
+        Items.LIGHT_GRAY_CONCRETE,Items.CYAN_CONCRETE,Items.PURPLE_CONCRETE,Items.BLUE_CONCRETE,
+        Items.BROWN_CONCRETE,Items.GREEN_CONCRETE,Items.RED_CONCRETE,Items.BLACK_CONCRETE,
+        Items.STONE_BRICKS,Items.OAK_PLANKS,Items.GLASS,Items.OAK_LOG,Items.SPRUCE_PLANKS,
+        Items.BRICKS,Items.COBBLESTONE,Items.GOLD_BLOCK,Items.GLOWSTONE
+    };
+    static Item paint(int code){
+        if(code<1 || code>PALETTE.length)throw new IllegalArgumentException("Unknown building color");
+        return PALETTE[code-1];
+    }
 
     private static final Set<Item> STONE=Set.of(
         Items.COBBLESTONE,Items.STONE,Items.STONE_BRICKS,Items.CRACKED_STONE_BRICKS,
@@ -46,11 +63,18 @@ final class BuildSupply {
 
     // Supply a temporary stack to vanilla's block item placement. It never
     // enters a hotbar slot that another member of the team might be using.
-    static boolean useCreative(Worker w,Item item,BlockHitResult hit){
+    static boolean useCreative(Worker w,Item item,BlockPos p,BlockHitResult hit){
         var bot=w.bot;
         var world=bot.level();
-        var p=hit.getBlockPos().relative(hit.getDirection());
-        if(!creative(w) || !world.mayInteract(bot,p) || !world.mayInteract(bot,hit.getBlockPos()))return false;
+        if(!creative(w) || !world.getWorldBorder().isWithinBounds(p) || !world.mayInteract(bot,p))return false;
+        if(hit==null){
+            // Aim directly into a visible, replaceable cell for an overhang.
+            // BlockItem still checks collisions and runs normal placement hooks.
+            var target=Vec3.atCenterOf(p);
+            if(bot.getEyePosition().distanceTo(target)>bot.blockInteractionRange() ||
+                    Terrain.ray(bot,target).getType()!=HitResult.Type.MISS)return false;
+            hit=new BlockHitResult(target,Direction.UP,p,false);
+        }else if(!world.mayInteract(bot,hit.getBlockPos()))return false;
         var block=new ItemStack(item);
         var hand=InteractionHand.MAIN_HAND;
         Drive.look(bot,hit.getLocation());

@@ -22,7 +22,7 @@ final class GoalPlan {
             "RUSH","COUNTER","FLANK","BALANCED","RETREAT"]},
            "args":{"type":"array","maxItems":3,"items":{"type":"integer","minimum":-29999999,"maximum":29999999}},
            "material":{"type":"string","enum":["ANY","STONE","WOOD"]},
-           "boxes":{"type":"array","items":{"type":"array","minItems":6,"maxItems":6,
+           "boxes":{"type":"array","items":{"type":"array","minItems":6,"maxItems":7,
             "items":{"type":"integer","minimum":0,"maximum":63}}}
           }}}}}
         """;
@@ -40,16 +40,30 @@ final class GoalPlan {
         Always supply args and boxes as arrays, empty unless specified. material is ANY
         except when the host requests a particular building material, STONE or WOOD.
         In FOLLOW, EXPLORE, GUARD and RUN, all nearby helpers cooperate on each build.
-        Prefer CASTLE, TOWER, HOUSE or WALL for ordinary requests. Example for a team castle:
-        {"steps":[{"action":"CASTLE","args":[],"material":"ANY","boxes":[]}]}.
-        These presets take optional size [5..64]. For "huge" use [41]. For a flat platform
-        or floor use PLATFORM with args [width,depth], each 1..64. Each separate build gets
-        a separate clear site. For a single continuous design use one CUSTOM action.
-        CUSTOM uses inclusive cuboids in boxes, each [x0,y0,z0,x1,y1,z1] with low corners
-        first, x,z=0..63 and y=0..31. Use as many boxes as the requested design needs.
-        Every filled column must extend continuously to y=0, no floating blocks or overhangs.
-        Provide accessible steps for tall walls, each one block higher, starting at ground.
-        For example an L-shaped fence wall could use [[0,0,0,4,1,0],[0,0,1,0,1,4]].
+        Use CASTLE, TOWER, HOUSE or WALL for plain versions of those buildings, with an
+        optional size [5..64]. PLATFORM takes [width,depth] between 1 and 64. For "huge"
+        use 41. Separate steps get separate sites. Design a single object as ONE CUSTOM.
+        In Creative (creative_builders > 0), you are a voxel artist. Invent a recognizable
+        three-dimensional design for ANY requested object, structure, statue, animal, scene
+        or variation. These subjects are not limited to the presets. Use distinctive colors,
+        silhouettes, depth, facial features, details and empty space. Front faces -Z, Y is up.
+        Give an ordinary animal just one pair of eyes on the front. Never duplicate
+        the eyes on its cheeks. Keep details consistent when seen from several angles.
+        Use a compact scale of about 11 to 17 blocks unless specified. Houses need windows,
+        roof, doorway, floors and hollow rooms. Do not build a flat sign or a plain cube.
+        For these Creative CUSTOM designs use material ANY and boxes of SEVEN integers:
+        [x0,y0,z0,x1,y1,z1,paint]. Low corners first, both endpoints included. All x and z
+        between 0 and 63 and y between 0 and 31. Start on the floor at y=0. Later boxes
+        overwrite earlier boxes. Floating details, empty rooms and overhangs are allowed.
+        Palette: 0 erase from design, 1 white, 2 orange, 3 magenta, 4 light blue, 5 yellow,
+        6 lime, 7 pink, 8 gray, 9 light gray, 10 cyan, 11 purple, 12 blue, 13 brown,
+        14 green, 15 red, 16 black (all concrete), 17 stone bricks, 18 oak planks, 19 glass,
+        20 oak log, 21 spruce planks, 22 bricks, 23 cobblestone, 24 gold, 25 glowstone.
+        Example small gold arch with cap: {"action":"CUSTOM","args":[],"material":"ANY",
+        "boxes":[[0,0,0,4,4,0,24],[1,0,0,3,3,0,0],[1,5,0,3,5,0,25]]}.
+        In Survival (creative_builders = 0) CUSTOM uses SIX integers per box, without paint.
+        Only in Survival, every filled column must extend continuously down to y=0. Include
+        stairs for tall builds. Do not mix six and seven integer boxes in the same build.
         Never specify commands or absolute build coordinates.
         WOOD (logs), STONE (cobblestone), FOOD, IRON and DIAMONDS collect additional
         supplies. Optional args [count] between 1 and 64. Mining requires suitable tools.
@@ -72,7 +86,8 @@ final class GoalPlan {
 
     // Local accepts explicit sequences only when every clause parses in full.
     // Unknown qualifiers and control commands must never start a partial plan.
-    static GoalPlan local(String line){
+    static GoalPlan local(String line){return local(line,false);}
+    static GoalPlan local(String line,boolean creative){
         if(line==null || line.length()>256 || line.codePoints().anyMatch(Character::isISOControl))return null;
         String[] clauses=line.strip().split("(?i),? +(?:and +)?then +",-1);
         if(clauses.length<2)return null;
@@ -83,7 +98,8 @@ final class GoalPlan {
                 if(g.kind()==GoalPrompt.Kind.STATUS || g.kind()==GoalPrompt.Kind.CLEAR)return null;
                 steps.add(new Step(g,null));
             }else{
-                var b=Blueprint.parse(clause);
+                var b=creative?Sculptures.parse(clause):null;
+                if(b==null)b=Blueprint.parse(clause);
                 if(b==null)return null;
                 steps.add(new Step(null,b));
             }
@@ -93,7 +109,8 @@ final class GoalPlan {
 
     // Validate the entire reply before handing any step to the game. Streaming keeps
     // duplicate keys visible and stops at the first oversized array or unexpected field.
-    static GoalPlan parse(String raw) {
+    static GoalPlan parse(String raw){return parse(raw,null);}
+    static GoalPlan parse(String raw,String request) {
         if(raw==null || raw.length()>MAX_BYTES)throw new IllegalArgumentException("Bad goal reply size");
         try(var in=new JsonReader(new StringReader(raw))){
             in.setStrictness(Strictness.STRICT);
@@ -102,7 +119,7 @@ final class GoalPlan {
             var steps=new ArrayList<Step>();
             in.beginArray();
             while(in.hasNext()){
-                steps.add(readStep(in));
+                steps.add(readStep(in,request));
             }
             in.endArray();
             in.endObject();
@@ -129,7 +146,7 @@ final class GoalPlan {
         return Arrays.copyOf(values,n);
     }
 
-    private static Step readStep(JsonReader in)throws IOException{
+    private static Step readStep(JsonReader in,String request)throws IOException{
         String action=null;
         Blueprint.Material material=null;
         int[] args=null;
@@ -153,8 +170,8 @@ final class GoalPlan {
                 boxes=new ArrayList<>();
                 in.beginArray();
                 while(in.hasNext()){
-                    int[] box=numbers(in,6);
-                    check(box.length==6);
+                    int[] box=numbers(in,7);
+                    check(box.length==6 || box.length==7);
                     boxes.add(box);
                 }
                 in.endArray();
@@ -165,6 +182,10 @@ final class GoalPlan {
         check(action!=null && material!=null && args!=null && boxes!=null);
         if(action.equals("CUSTOM")){
             check(args.length==0 && !boxes.isEmpty());
+            if(boxes.getFirst().length==7){
+                var painted=Blueprint.painted(Blueprint.Kind.CUSTOM,material,boxes);
+                return new Step(null,Sculptures.checkDuck(request,painted,boxes));
+            }
             return new Step(null,Blueprint.custom(material,boxes));
         }
         check(boxes.isEmpty());

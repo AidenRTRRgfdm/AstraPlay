@@ -1,5 +1,11 @@
 # AstraPlay releases
 
+## 1.6.3 · Minecraft Java 1.21.11
+
+- **J → Goal** and `/astra goal` open a blank prompt without autofill. Choose **Run locally** for built-in actions or **Send to Astra** for a custom request from a Local group. Chat also accepts `/astra goal ai` followed by your prompt.
+- Creative teams can build a duck with one front-facing pair of eyes, a lit cottage, a castle with roofed turrets or a watchtower locally. Custom Creative designs support 25 block choices, interiors and overhangs. Save and Quit preserves colors and gaps.
+- Builders divide the work and spare helpers move outside the plot to avoid blocking the last few blocks. Survival builds still use real supplies and require support.
+
 ## 1.6.2 · Minecraft Java 1.21.11
 
 - Switch a co-op group or a single bot between Creative and Survival from **J → Edit bots → Mode**. The host needs permission to use `/gamemode`. Human players keep their game modes.

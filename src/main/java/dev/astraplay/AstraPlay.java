@@ -45,6 +45,15 @@ public final class AstraPlay implements ModInitializer {
     private static final View IDLE=new View(false,"","","","",null,false,false,false,false,"","",false,false,List.of(),0,0,"",0,List.of(),CreatorSkins.OFF);
     private static volatile View display=IDLE;
     private static volatile Intent intent;
+    record GoalDraft(UUID leader,String text,long when) {}
+    private static final java.util.concurrent.atomic.AtomicReference<GoalDraft> draft=new java.util.concurrent.atomic.AtomicReference<>();
+    static void offerGoal(Session group,String text){
+        if(current==group)draft.set(new GoalDraft(group.a.getUUID(),text,System.nanoTime()));
+    }
+    static GoalDraft takeDraft(){
+        var d=draft.getAndSet(null);
+        return d!=null && d.leader().equals(view().player()) && System.nanoTime()-d.when()<8_000_000_000L?d:null;
+    }
     private static volatile boolean sharing,hasGuests;
     public record Group(int id,String label,String status,int size,boolean selected,boolean paused,boolean ai) {}
     private static final java.util.LinkedHashMap<Integer,Session> games=new java.util.LinkedHashMap<>();
@@ -214,17 +223,15 @@ public final class AstraPlay implements ModInitializer {
                 .executes(c->{
                     if(!fromHost(c))return 0;
                     if(current==null)return error(c.getSource(),"Start a group with J first.");
-                    c.getSource().sendSystemMessage(prefix().append(Component.literal("Click to type a goal • try build me a castle")
-                        .withStyle(s->s.withColor(ChatFormatting.AQUA).withClickEvent(new ClickEvent.SuggestCommand("/astra goal ")))));
+                    offerGoal(current,"");
                     return 1;
                 })
                 .then(Commands.argument("prompt",StringArgumentType.greedyString())
-                    .suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(
-                        GoalTask.examples(current),b))
                     .executes(c->{
                         if(!fromHost(c))return 0;
                         if(current==null)return error(c.getSource(),"Start a group with J first.");
-                        boolean ok=current.prompt(StringArgumentType.getString(c,"prompt"));
+                        draft.set(null);
+                        boolean ok=current.prompt(StringArgumentType.getString(c,"prompt"),true);
                         refresh();
                         return ok?1:0;
                     })));
@@ -252,7 +259,7 @@ public final class AstraPlay implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server->{
             if(saved!=null)saved.leave(games,current);
             saved=null;
-            finish("World closed",false);CreatorSkins.clear();sharing=hasGuests=false;huntFriends=List.of();intent=null;invitation=null;events=List.of();plans=List.of();
+            finish("World closed",false);CreatorSkins.clear();sharing=hasGuests=false;huntFriends=List.of();intent=null;draft.set(null);invitation=null;events=List.of();plans=List.of();
         });
         ServerPlayConnectionEvents.JOIN.register((handler,sender,server)->guestJoined(handler.player,server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
