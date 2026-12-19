@@ -1,5 +1,14 @@
 # AstraPlay releases
 
+## 1.6.4 · Minecraft Java 1.21.11
+
+- Try `/astra goal follow me in a straight line` in an active Astra group or use **J → Goal → Send to Astra** from a Local group. Describe a shape, spacing and optional duration. Bots can follow in single file, rows, a circle, a V, a grid, diagonals or a custom arrangement. Use `/astra goal clear` to cancel.
+- **Run locally** works after an unknown prompt. Edit and retry without closing the panel or sending the prompt to a planner.
+- Use **J → Goal → Web build** or `/astra goal web build a European bee-eater` to look up a public subject. Each opt-in request sends only your prompt through the host’s signed-in Codex CLI. Search terms may reach search providers. Only one colored blueprint is accepted. Search stays off for other plans.
+- AstraPlay sets no request-count cap on manual `/astra goal` prompts, **Send to Astra** or **Web build**. Manual requests leave the automatic strategy budget untouched. Only automatic strategy is capped at 12 requests per team or one per duel. The host’s account usage and provider limits still apply to all Astra calls.
+- Detailed designs such as `build me a duck` wait for a Creative builder. Use `/astra gamemode creative` to start or `/astra goal clear` to cancel. Bots keep their game modes until you change them.
+- Creative builders can add trim and accents to plain walls, platforms and custom shapes with no fixed material. Blocks already placed stay as they are.
+
 ## 1.6.3 · Minecraft Java 1.21.11
 
 - **J → Goal** and `/astra goal` open a blank prompt without autofill. Choose **Run locally** for built-in actions or **Send to Astra** for a custom request from a Local group. Chat also accepts `/astra goal ai` followed by your prompt.
@@ -30,7 +39,7 @@
 
 - Press **J → Goal** or enter `/astra goal` to open a prompt with Tab suggestions. Try `get 8 logs`, `explore north` or `protect me`.
 - Check a temporary goal with `/astra goal status`. Cancel it with `/astra goal clear`. Invalid instructions leave the previous goal in place.
-- In a GPT-6.3 Astra group, `/astra goal ai` followed by text sends a one-time strategy preference with the next game summary. The existing session limit still applies.
+- In a GPT-6.3 Astra group, `/astra goal ai` followed by text sends a one-time strategy preference with the next game summary. At the time, these prompts counted toward the session limit. Version 1.6.4 removes that cap for manual prompts.
 
 ## 1.5.4 · Minecraft Java 1.21.11
 
